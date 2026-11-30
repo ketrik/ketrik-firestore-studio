@@ -1,0 +1,395 @@
+import * as vscode from "vscode";
+import { ConnectionManager } from "../connections/ConnectionManager";
+import { discoverEmulatorFunctions } from "./emulatorFunctionsDiscovery";
+import { invokeCloudFunctionRequest } from "./functionInvoker";
+import { fetchFunctionMetrics24h } from "./functionMetrics";
+import { clearGcpAuthCache, fetchWithGcpFallback, getAuthHeadersWithGcpFallback } from "./gcpAuth";
+import {
+  filterTriggersForCollection,
+  filterTriggersForDocument,
+  matchesFirestorePattern,
+  parseRawCloudFunction,
+} from "./triggerMatcher";
+import {
+  CloudFunctionMetadata,
+  FunctionMetrics24h,
+  FunctionsDiscoveryResult,
+  FunctionSourceLocation,
+  InvokeFunctionOptions,
+  InvokeFunctionResult,
+  PermissionErrorInfo,
+} from "./types";
+import { scanWorkspaceFunctions, workspaceSymbolToMetadata } from "./workspaceScanner";
+
+const CACHE_TTL_MS = 30_000;
+const MAX_CACHE_ENTRIES = 30;
+
+/**
+ * Facade service for discovering Google Cloud Functions (2nd Gen / v2 & Emulator),
+ * matching Eventarc Firestore triggers to collections/documents, reading 24h metrics,
+ * and invoking HTTP/Callable/CloudEvent endpoints.
+ */
+export class CloudFunctionsService implements vscode.Disposable {
+  private static instance: CloudFunctionsService;
+
+  private _cache = new Map<string, { timestamp: number; result: FunctionsDiscoveryResult }>();
+  private _inFlight = new Map<string, Promise<FunctionsDiscoveryResult>>();
+  private _metricsCache = new Map<string, { timestamp: number; data: Map<string, FunctionMetrics24h> }>();
+  private _silentWarmed = new Set<string>();
+
+  private _onDidChangeFunctions = new vscode.EventEmitter<string | undefined>();
+  public readonly onDidChangeFunctions = this._onDidChangeFunctions.event;
+
+  private _connectionListener: vscode.Disposable;
+
+  private constructor() {
+    this._connectionListener = ConnectionManager.getInstance().onDidChangeConnections(() => {
+      this._cache.clear();
+      this._metricsCache.clear();
+      this._silentWarmed.clear();
+      clearGcpAuthCache();
+      this._onDidChangeFunctions.fire(undefined);
+    });
+  }
+
+  public static getInstance(): CloudFunctionsService {
+    if (!CloudFunctionsService.instance) {
+      CloudFunctionsService.instance = new CloudFunctionsService();
+    }
+    return CloudFunctionsService.instance;
+  }
+
+  public dispose(): void {
+    this._connectionListener.dispose();
+    this._onDidChangeFunctions.dispose();
+    this._cache.clear();
+    this._inFlight.clear();
+    this._metricsCache.clear();
+    this._silentWarmed.clear();
+    clearGcpAuthCache();
+  }
+
+  public clearCache(connectionId?: string): void {
+    if (connectionId) {
+      this._cache.delete(connectionId);
+      this._metricsCache.delete(connectionId);
+      this._silentWarmed.delete(connectionId);
+      const pid = ConnectionManager.getInstance().getEffectiveProjectId(
+        ConnectionManager.getInstance().getConnection(connectionId)
+      );
+      if (pid) {
+        clearGcpAuthCache(pid);
+      }
+    } else {
+      this._cache.clear();
+      this._metricsCache.clear();
+      this._silentWarmed.clear();
+      clearGcpAuthCache();
+    }
+  }
+
+  /**
+   * Silent background warm-up so Explorer collection trigger badges populate without popups.
+   */
+  public async ensureFunctionsLoaded(connectionId: string): Promise<void> {
+    if (this._silentWarmed.has(connectionId)) {
+      return;
+    }
+    this._silentWarmed.add(connectionId);
+    try {
+      await this.listFunctions(connectionId, false);
+    } catch {
+      // Non-fatal background warm-up
+    }
+  }
+
+  /**
+   * Discover all deployed Cloud Functions (v2 API returning GEN_2 + legacy GEN_1),
+   * or Emulator functions, merged with local workspace handler discovery.
+   */
+  public async listFunctions(
+    connectionId: string,
+    bypassCache = false
+  ): Promise<FunctionsDiscoveryResult> {
+    if (!bypassCache) {
+      const cached = this._cache.get(connectionId);
+      if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+        return cached.result;
+      }
+    }
+
+    const existing = this._inFlight.get(connectionId);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = this._discoverFunctionsInternal(connectionId)
+      .then((result) => {
+        this._setBoundedCache(this._cache, connectionId, { timestamp: Date.now(), result });
+        this._inFlight.delete(connectionId);
+        this._onDidChangeFunctions.fire(connectionId);
+        return result;
+      })
+      .catch((err) => {
+        this._inFlight.delete(connectionId);
+        throw err;
+      });
+
+    this._inFlight.set(connectionId, promise);
+    return promise;
+  }
+
+  private _setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V): void {
+    map.delete(key);
+    while (map.size >= MAX_CACHE_ENTRIES) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+    map.set(key, val);
+  }
+
+  private async _discoverFunctionsInternal(
+    connectionId: string
+  ): Promise<FunctionsDiscoveryResult> {
+    const connMgr = ConnectionManager.getInstance();
+    const conn = connMgr.getConnection(connectionId);
+    const { functions: workspaceSymbols, sourceDir } = await scanWorkspaceFunctions();
+
+    if (!conn) {
+      return { functions: [], localOnlyFunctions: [], sourceDir };
+    }
+
+    if (conn.isLocalJson) {
+      const pid = connMgr.getEffectiveProjectId(conn) || "local-json";
+      return {
+        functions: [],
+        localOnlyFunctions: workspaceSymbols.map((sym) => workspaceSymbolToMetadata(sym, pid, false)),
+        sourceDir,
+      };
+    }
+
+    if (conn.isEmulator) {
+      return discoverEmulatorFunctions(conn, workspaceSymbols, sourceDir);
+    }
+
+    const projectId = connMgr.getEffectiveProjectId(conn);
+    if (!projectId) {
+      return {
+        functions: [],
+        localOnlyFunctions: workspaceSymbols.map((s) =>
+          workspaceSymbolToMetadata(s, "unknown", false)
+        ),
+        sourceDir,
+      };
+    }
+
+    const cloudFunctions: CloudFunctionMetadata[] = [];
+    let pageToken: string | undefined;
+    let pageCount = 0;
+
+    try {
+      do {
+        const url = new URL(
+          `https://cloudfunctions.googleapis.com/v2/projects/${encodeURIComponent(projectId)}/locations/-/functions`
+        );
+        url.searchParams.set("pageSize", "200");
+        if (pageToken) {
+          url.searchParams.set("pageToken", pageToken);
+        }
+
+        const { res, usedUserAuth, hasUserAuth, clientEmail } = await fetchWithGcpFallback(
+          connectionId,
+          projectId,
+          url.toString(),
+          {
+            headers: {
+              Accept: "application/json",
+            },
+            signal: AbortSignal.timeout(15000),
+          }
+        );
+
+        if (!res.ok) {
+          const text = await res.text().catch(() => res.statusText);
+          if (
+            res.status === 403 ||
+            res.status === 401 ||
+            text.includes("PERMISSION_DENIED") ||
+            text.includes("SERVICE_DISABLED")
+          ) {
+            return {
+              functions: [],
+              localOnlyFunctions: workspaceSymbols.map((s) =>
+                workspaceSymbolToMetadata(s, projectId, false)
+              ),
+              permissionError: this._buildPermissionError(
+                projectId,
+                clientEmail,
+                res.status,
+                text,
+                usedUserAuth,
+                hasUserAuth
+              ),
+              sourceDir,
+            };
+          }
+          throw new Error(`Cloud Functions v2 API returned ${res.status}: ${text.slice(0, 300)}`);
+        }
+
+        const data: any = await res.json();
+        const rawList: any[] = Array.isArray(data.functions) ? data.functions : [];
+        for (const raw of rawList) {
+          cloudFunctions.push(parseRawCloudFunction(raw));
+        }
+        pageToken = data.nextPageToken;
+        pageCount++;
+      } while (pageToken && pageCount < 5);
+    } catch (err: any) {
+      return {
+        functions: [],
+        localOnlyFunctions: workspaceSymbols.map((s) =>
+          workspaceSymbolToMetadata(s, projectId, false)
+        ),
+        permissionError: {
+          message: err?.message || String(err),
+          gcloudCommand: "gcloud auth application-default login",
+        },
+        sourceDir,
+      };
+    }
+
+    const symbolMap = new Map<string, FunctionSourceLocation>();
+    for (const sym of workspaceSymbols) {
+      symbolMap.set(sym.exportedName, sym);
+    }
+
+    const matchedNames = new Set<string>();
+    for (const fn of cloudFunctions) {
+      const sym = symbolMap.get(fn.shortName) || symbolMap.get(fn.entryPoint || "");
+      if (sym) {
+        fn.sourceLocation = sym;
+        fn.syncStatus = "Synced";
+        matchedNames.add(sym.exportedName);
+        if (fn.triggerKind === "https" && sym.triggerHint === "callable") {
+          fn.triggerKind = "callable";
+          fn.triggerSummary = "Firebase Callable (onCall)";
+        }
+      } else {
+        fn.syncStatus = "Cloud Only";
+      }
+    }
+
+    const localOnlyFunctions = workspaceSymbols
+      .filter((sym) => !matchedNames.has(sym.exportedName))
+      .map((sym) => workspaceSymbolToMetadata(sym, projectId, false));
+
+    return {
+      functions: cloudFunctions.sort((a, b) => a.shortName.localeCompare(b.shortName)),
+      localOnlyFunctions,
+      sourceDir,
+    };
+  }
+
+  private _buildPermissionError(
+    projectId: string,
+    clientEmail: string | undefined,
+    status: number,
+    rawBody: string,
+    usedUserAuth: boolean,
+    hasUserAuth: boolean
+  ): PermissionErrorInfo {
+    if (rawBody.includes("SERVICE_DISABLED") || rawBody.includes("has not been used in project")) {
+      return {
+        message: `Cloud Functions v2 API is not enabled on project '${projectId}'.`,
+        gcloudCommand: `gcloud services enable cloudfunctions.googleapis.com run.googleapis.com eventarc.googleapis.com logging.googleapis.com --project=${projectId}`,
+      };
+    }
+    if (usedUserAuth) {
+      return {
+        message: `HTTP ${status}: Active default Google Cloud account lacks permission to list Cloud Functions in '${projectId}'. Grant 'roles/cloudfunctions.viewer' and 'roles/logging.viewer' or switch accounts via 'gcloud auth application-default login'.`,
+        gcloudCommand: `gcloud projects add-iam-policy-binding ${projectId} --member="user:$(gcloud config get-value account)" --role="roles/cloudfunctions.viewer" && gcloud projects add-iam-policy-binding ${projectId} --member="user:$(gcloud config get-value account)" --role="roles/logging.viewer"`,
+      };
+    }
+    if (!hasUserAuth) {
+      return {
+        message: `HTTP ${status}: Default Google Cloud credentials (ADC) are not configured, and fallback service account '${clientEmail || "service account"}' lacks 'roles/cloudfunctions.viewer'. Authenticate your default GCP account with 'gcloud auth application-default login'.`,
+        gcloudCommand: `gcloud auth application-default login`,
+      };
+    }
+    const member = `serviceAccount:${clientEmail || "<SERVICE_ACCOUNT_EMAIL>"}`;
+    return {
+      message: `HTTP ${status}: Service account lacks permission to list Cloud Functions in '${projectId}'. Grant 'roles/cloudfunctions.viewer' and 'roles/logging.viewer'.`,
+      gcloudCommand: `gcloud projects add-iam-policy-binding ${projectId} --member="${member}" --role="roles/cloudfunctions.viewer" && gcloud projects add-iam-policy-binding ${projectId} --member="${member}" --role="roles/logging.viewer"`,
+    };
+  }
+
+  public getCachedTriggersForCollection(
+    connectionId: string,
+    collectionPath: string
+  ): CloudFunctionMetadata[] {
+    const cached = this._cache.get(connectionId);
+    if (!cached) return [];
+    const dbId = ConnectionManager.getInstance().getConnection(connectionId)?.databaseId || "(default)";
+    const all = [...cached.result.functions, ...cached.result.localOnlyFunctions];
+    return filterTriggersForCollection(all, dbId, collectionPath);
+  }
+
+  public getCachedTriggersForDocument(
+    connectionId: string,
+    docPath: string
+  ): CloudFunctionMetadata[] {
+    const cached = this._cache.get(connectionId);
+    if (!cached) return [];
+    const dbId = ConnectionManager.getInstance().getConnection(connectionId)?.databaseId || "(default)";
+    const all = [...cached.result.functions, ...cached.result.localOnlyFunctions];
+    return filterTriggersForDocument(all, dbId, docPath);
+  }
+
+  public matchesFirestorePattern(
+    pattern: string,
+    targetPath: string,
+    mode: "collection" | "document"
+  ): boolean {
+    return matchesFirestorePattern(pattern, targetPath, mode);
+  }
+
+  public async getFunctionMetrics24h(
+    connectionId: string
+  ): Promise<Map<string, FunctionMetrics24h>> {
+    const cached = this._metricsCache.get(connectionId);
+    if (cached && Date.now() - cached.timestamp < 60_000) {
+      return cached.data;
+    }
+
+    const connMgr = ConnectionManager.getInstance();
+    const conn = connMgr.getConnection(connectionId);
+    if (!conn || conn.isLocalJson || conn.isEmulator) {
+      return new Map();
+    }
+
+    const projectId = connMgr.getEffectiveProjectId(conn);
+    if (!projectId) {
+      return new Map();
+    }
+
+    const result = await fetchFunctionMetrics24h(connectionId, projectId);
+    this._setBoundedCache(this._metricsCache, connectionId, {
+      timestamp: Date.now(),
+      data: result,
+    });
+    return result;
+  }
+
+  public async invokeFunction(
+    connectionId: string,
+    fn: CloudFunctionMetadata,
+    options: InvokeFunctionOptions
+  ): Promise<InvokeFunctionResult> {
+    const connMgr = ConnectionManager.getInstance();
+    const projectId = connMgr.getEffectiveProjectId(connMgr.getConnection(connectionId)) || "";
+    return invokeCloudFunctionRequest(connectionId, fn, options, async (connId, targetUrl) =>
+      getAuthHeadersWithGcpFallback(connId, projectId, targetUrl)
+    );
+  }
+}

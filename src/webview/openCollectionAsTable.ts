@@ -24,6 +24,7 @@ import {
 } from "../utils/deleteUtils";
 import { handleMissingIndexError } from "../commands/indexCommands";
 import { IndexesService } from "../indexes/indexesService";
+import { CloudFunctionsService } from "../functions/CloudFunctionsService";
 
 export { QueryClause };
 
@@ -474,6 +475,14 @@ export async function openCollectionAsTable(
         loadFieldOverrideHints(),
       ]);
       const liveConn = ConnectionManager.getInstance().getConnection(connectionId);
+      const matchedTriggers = CloudFunctionsService.getInstance()
+        .getCachedTriggersForCollection(connectionId, collectionPath)
+        .map((f) => ({
+          shortName: f.shortName,
+          operation: f.firestoreTrigger?.operation || "WRITE",
+          documentPattern: f.firestoreTrigger?.documentPattern || "",
+          environment: f.environment,
+        }));
       panel.webview.postMessage({
         type: "init",
         headers,
@@ -482,6 +491,7 @@ export async function openCollectionAsTable(
         bookmarks,
         ttlFields: overrideHints.ttlFields,
         exemptFields: overrideHints.exemptFields,
+        matchedTriggers,
         activeReadTime: activeReadTime ? activeReadTime.toISOString() : null,
         isReadOnly: !!liveConn?.readOnly,
         environment: liveConn?.environment,
@@ -597,6 +607,14 @@ export async function openCollectionAsTable(
           loadFieldOverrideHints(),
         ]);
         const liveConn = getLiveConn();
+        const matchedTriggers = CloudFunctionsService.getInstance()
+          .getCachedTriggersForCollection(connectionId, collectionPath)
+          .map((f) => ({
+            shortName: f.shortName,
+            operation: f.firestoreTrigger?.operation || "WRITE",
+            documentPattern: f.firestoreTrigger?.documentPattern || "",
+            environment: f.environment,
+          }));
         panel.webview.postMessage({
           type: "init",
           headers,
@@ -605,6 +623,7 @@ export async function openCollectionAsTable(
           bookmarks,
           ttlFields: overrideHints.ttlFields,
           exemptFields: overrideHints.exemptFields,
+          matchedTriggers,
           isReadOnly: !!liveConn?.readOnly,
           environment: liveConn?.environment,
         });
@@ -676,6 +695,14 @@ export async function openCollectionAsTable(
           loadFieldOverrideHints(),
         ]);
         const liveConn = getLiveConn();
+        const matchedTriggers = CloudFunctionsService.getInstance()
+          .getCachedTriggersForCollection(connectionId, collectionPath)
+          .map((f) => ({
+            shortName: f.shortName,
+            operation: f.firestoreTrigger?.operation || "WRITE",
+            documentPattern: f.firestoreTrigger?.documentPattern || "",
+            environment: f.environment,
+          }));
         panel.webview.postMessage({
           type: "init",
           headers,
@@ -684,6 +711,7 @@ export async function openCollectionAsTable(
           bookmarks,
           ttlFields: overrideHints.ttlFields,
           exemptFields: overrideHints.exemptFields,
+          matchedTriggers,
           isReadOnly: !!liveConn?.readOnly,
           environment: liveConn?.environment,
         });
@@ -2054,6 +2082,13 @@ export async function openCollectionAsTable(
       await vscode.commands.executeCommand("ketrik-firestore-studio.openIndexesAsTable", {
         connectionId,
         collectionId,
+      });
+    }
+
+    if (message.command === "openCollectionFunctions") {
+      await vscode.commands.executeCommand("ketrik-firestore-studio.openFunctionsAsTable", {
+        connectionId,
+        initialFilter: collectionPath,
       });
     }
 

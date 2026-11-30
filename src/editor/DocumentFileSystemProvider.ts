@@ -12,6 +12,7 @@ import { SnapshotSyncService } from "../services/SnapshotSyncService";
 import { PitrService } from "../pitr/PitrService";
 import { DocumentClipboard } from "../services/DocumentClipboard";
 import { DocumentCompareService } from "../services/DocumentCompareService";
+import { CloudFunctionsService } from "../functions/CloudFunctionsService";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -1138,6 +1139,26 @@ export class DocumentFileSystemProvider implements vscode.FileSystemProvider, vs
       await this.confirmNoRemoteChange(uri, firestore, docPath, fieldPath);
     }
 
+    const matchedTriggers = CloudFunctionsService.getInstance().getCachedTriggersForDocument(
+      effectiveConnectionId,
+      docPath
+    );
+    const warnOnProdTrigger = vscode.workspace
+      .getConfiguration("ketrik-firestore-studio")
+      .get<boolean>("warnOnProductionTriggerWrite", false);
+
+    if (warnOnProdTrigger && conn?.environment === "production" && matchedTriggers.length > 0) {
+      const fnNames = matchedTriggers.map((t) => `${t.shortName} (${t.firestoreTrigger?.operation || "WRITE"})`).join(", ");
+      const proceed = await vscode.window.showWarningMessage(
+        `🔴 [PRODUCTION] Saving '${docPath}' will fire ${matchedTriggers.length} Cloud Function trigger(s): ${fnNames}. Continue?`,
+        { modal: true },
+        "Save & Trigger"
+      );
+      if (proceed !== "Save & Trigger") {
+        throw vscode.FileSystemError.Unavailable("Save cancelled by production Cloud Function trigger guard.");
+      }
+    }
+
     try {
       let writeTime: import("firebase-admin/firestore").Timestamp;
       if (fieldPath !== undefined) {
@@ -1232,6 +1253,13 @@ export class DocumentFileSystemProvider implements vscode.FileSystemProvider, vs
         this._evictSnapshot(`${connectionId}:${docPath}`);
       }
       this._emitter.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+      if (matchedTriggers.length > 0) {
+        const names = matchedTriggers.map((t) => t.shortName).join(", ");
+        vscode.window.setStatusBarMessage(
+          `$(zap) Saved '${docPath}' — triggered Cloud Function(s): ${names}`,
+          6000
+        );
+      }
     } catch (e: any) {
       if (e instanceof vscode.FileSystemError) {
         throw e;

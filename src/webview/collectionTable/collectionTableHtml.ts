@@ -862,6 +862,7 @@ export function getCollectionTableHtml(
     }
           </h1>
           <span class="badge" title="Connection ID">${safeConnectionId}</span>
+          <span id="triggerBadgePill" class="badge" style="display:none; cursor:pointer; background:rgba(210,153,34,0.18); color:#e5c07b; border:1px solid rgba(210,153,34,0.45);" title="Click to open Cloud Functions (v2) & Live Logs for this collection"></span>
           <span id="envBadge" class="badge" style="display:none;"></span>
           <span id="readOnlyBadge" class="badge" style="display:none; background: rgba(241,76,76,0.18); color: #f14c4c; border: 1px solid rgba(241,76,76,0.45); font-weight:600;">🔒 READ-ONLY</span>
         </div>
@@ -908,6 +909,9 @@ export function getCollectionTableHtml(
               <div class="more-item" id="moreIndexesItem" title="Opens Composite Indexes, Field Overrides & TTL Policies for this collection">
                 <span>🗂️</span> Indexes &amp; TTL <span style="margin-left:auto; opacity:0.55; font-size:0.85em;">↗</span>
               </div>
+              <div class="more-item" id="moreFunctionsItem" title="Opens Cloud Functions (2nd Gen) & Live Logs filtered to this collection">
+                <span>⚡</span> Cloud Functions &amp; Logs <span style="margin-left:auto; opacity:0.55; font-size:0.85em;">↗</span>
+              </div>
               <div id="moreViewDivider" class="more-divider" style="display:none;"></div>
               <div id="moreViewHeader" class="more-header-label" style="display:none;">View Columns</div>
               <div class="more-item" id="moreProtoItem" style="display:none;">
@@ -930,6 +934,7 @@ export function getCollectionTableHtml(
           <button id="toggleSchemaHealthBtn" style="display:none;"></button>
           <button id="openDataGraphBtn" style="display:none;"></button>
           <button id="openIndexesBtn" style="display:none;"></button>
+          <button id="openFunctionsBtn" style="display:none;"></button>
           <button id="toggleProtoBtn" style="display:none;"></button>
           <button id="toggleEnvBtn" style="display:none;"></button>
         </div>
@@ -1810,10 +1815,36 @@ export function getCollectionTableClientScript(isCollectionGroup = false): strin
           }
 
           applyConnectionShields(!!msg.isReadOnly, msg.environment);
+          const trigPill = document.getElementById('triggerBadgePill');
+          if (trigPill) {
+            const triggers = Array.isArray(msg.matchedTriggers) ? msg.matchedTriggers : [];
+            if (triggers.length > 0) {
+              trigPill.textContent = '⚡ ' + triggers.length + ' Trigger' + (triggers.length === 1 ? '' : 's');
+              trigPill.title = 'Cloud Functions triggering on this collection:\\n' +
+                triggers.map(t => '• ' + t.shortName + ' [' + t.operation + '] (' + t.documentPattern + ')').join('\\n') +
+                '\\n\\nClick to open Cloud Functions & Live Logs.';
+              trigPill.style.display = 'inline-block';
+            } else {
+              trigPill.style.display = 'none';
+            }
+          }
         }
 
         if (msg.type === 'connectionState') {
           applyConnectionShields(!!msg.isReadOnly, msg.environment);
+          const trigPill = document.getElementById('triggerBadgePill');
+          if (trigPill) {
+            const triggers = Array.isArray(msg.matchedTriggers) ? msg.matchedTriggers : [];
+            if (triggers.length > 0) {
+              trigPill.textContent = '⚡ ' + triggers.length + ' Trigger' + (triggers.length === 1 ? '' : 's');
+              trigPill.title = 'Cloud Functions triggering on this collection:\\n' +
+                triggers.map(t => '• ' + t.shortName + ' [' + t.operation + '] (' + t.documentPattern + ')').join('\\n') +
+                '\\n\\nClick to open Cloud Functions & Live Logs.';
+              trigPill.style.display = 'inline-block';
+            } else {
+              trigPill.style.display = 'none';
+            }
+          }
         }
 
         if (msg.type === 'queryCostEstimateResult') {
@@ -2459,6 +2490,20 @@ export function getCollectionTableClientScript(isCollectionGroup = false): strin
       if (openIndexesBtn) {
         openIndexesBtn.onclick = function() {
           vscode.postMessage({ command: 'openCollectionIndexes' });
+        };
+      }
+
+      const openFunctionsBtn = document.getElementById('openFunctionsBtn');
+      if (openFunctionsBtn) {
+        openFunctionsBtn.onclick = function() {
+          vscode.postMessage({ command: 'openCollectionFunctions' });
+        };
+      }
+
+      const trigBadgeEl = document.getElementById('triggerBadgePill');
+      if (trigBadgeEl) {
+        trigBadgeEl.onclick = function() {
+          vscode.postMessage({ command: 'openCollectionFunctions' });
         };
       }
 
@@ -3308,6 +3353,15 @@ export function getCollectionTableClientScript(isCollectionGroup = false): strin
             e.stopPropagation();
             moreDropdown.style.display = 'none';
             document.getElementById('openIndexesBtn')?.click();
+          });
+        }
+
+        const moreFunctionsItem = document.getElementById('moreFunctionsItem');
+        if (moreFunctionsItem) {
+          moreFunctionsItem.addEventListener('click', function(e) {
+            e.stopPropagation();
+            moreDropdown.style.display = 'none';
+            document.getElementById('openFunctionsBtn')?.click();
           });
         }
 

@@ -1,7 +1,7 @@
 # Ketrik Firestore Studio
 
 [![Visual Studio Marketplace](https://img.shields.io/badge/VS%20Code-Extension-007acc?style=flat-square&logo=visual-studio-code)](https://marketplace.visualstudio.com/items?itemName=ketrik.ketrik-firestore-studio)
-[![Version](https://img.shields.io/badge/Release-v1.23.0-2ecc71?style=flat-square)](ROADMAP.md)
+[![Version](https://img.shields.io/badge/Release-v1.24.0-2ecc71?style=flat-square)](ROADMAP.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
 The definitive, enterprise-grade Visual Studio Code extension for exploring, querying, mutating, and managing **Google Cloud Firestore**, **Firebase Authentication**, **Security Rules**, and **Local Emulators** directly inside your IDE.
@@ -24,6 +24,7 @@ Unlike basic viewers that only render static JSON trees, **Ketrik Firestore Stud
 - 🛡️ **Connection Read-Only Mode & Environment Color Shields**: 1-click write-lock shields with color-coded tags (`🔴 [PROD] 🔒`, `🟡 [STAGING]`, `🟢 [DEV]`).
 - ⚙️ **Database Configuration & Safeguards**: 1-click PITR toggles, delete protection, and optimistic/pessimistic concurrency controls.
 - 🔐 **Google Secret Manager & Field Links**: Dedicated secret tree explorer, document field secret links (`projects/.../secrets/...`), 1-click secret migration, and zero-plaintext OS Keychain credentials.
+- ⚡ **Cloud Functions (2nd Gen), Trigger Badges & Live Log Listener**: Introspect `v2` & Emulator Cloud Functions, correlate Firestore Eventarc triggers to collections/documents (`⚡` badges), tail live Cloud Run logs, watch trigger write-backs live, and test HTTP/`onCall`/CloudEvent endpoints.
 - ⚡ **Quota & Memory Protection**: Native document storage size monitoring (bytes & limit warnings), direct 1-read document ID lookups, and auto-pausing listeners.
 
 ---
@@ -125,6 +126,13 @@ Enterprise disaster recovery, historical state exploration, and accidental mutat
 * **Historical Diff Viewer**: Side-by-side visual comparison between historical snapshots and current live database state.
 * **1-Click Rollback & Deleted Document Recovery**: Atomically restore previous document states or revive deleted documents directly from history.
 
+### 13. Cloud Functions (2nd Gen), Trigger Badges & Live Log Listener
+Full-lifecycle backend observability, trigger correlation, and endpoint testing directly inside VS Code:
+* **Cloud Functions (`v2`) Explorer & Table (`openFunctionsAsTable`)**: Discovers deployed `GEN_2` (and legacy `GEN_1`) functions across all regions plus Local Emulator functions (`:5001` / `:4400`), showing Cloud Run specs, 24h Cloud Monitoring request & error metrics, Secret Manager bindings, and workspace handler links (`Synced`, `Cloud Only`, `Local Only`).
+* **Eventarc Firestore Trigger Badges & Safety Shields**: Matches Firestore triggers (`created`, `updated`, `deleted`, `written`, `withAuthContext`) to your database ID and collection/document patterns, surfacing `⚡` badges in the Explorer, Collection Table, and Document Size status bar.
+* **Live Log Tailing & Dual Trigger Watch (`listenFunctionLogs`, `watchDocumentTriggers`)**: Stream real-time Cloud Logging `cloud_run_revision` or Emulator logs in the Functions Drawer and VS Code Output Channel, or watch a document with `onSnapshot` + matched function logs simultaneously so trigger write-backs auto-reload.
+* **Interactive HTTP, `onCall` & CloudEvent Runner (`invokeCloudFunction`)**: Invoke `onRequest` / `onCall` functions with Firebase Auth user impersonation or GCP OIDC auth, and simulate Firestore CloudEvents against the Local Emulator.
+
 ---
 
 ## 🛠️ Getting Started in 3 Steps
@@ -175,6 +183,10 @@ Enterprise disaster recovery, historical state exploration, and accidental mutat
 | `ketrik-firestore-studio.openTimeTravel` | Connection / Table Toolbar (`$(history)`) | Explore historical collection & document state at microsecond timestamp |
 | `ketrik-firestore-studio.compareDocumentWithLive` | History Table Action (`$(diff)`) | Side-by-side visual diff between historical snapshot and live state |
 | `ketrik-firestore-studio.restoreDocumentFromHistory` | History Table Action (`$(reply)`) | 1-Click atomic restore of historical document snapshot to live database |
+| `ketrik-firestore-studio.openFunctionsAsTable` | Cloud Functions Branch / Toolbar (`$(zap)`) | Open Cloud Functions (v2) Explorer table with specs, 24h metrics, logs & runner |
+| `ketrik-firestore-studio.listenFunctionLogs` | Function / Collection Context Menu (`$(radio-tower)`) | Tail live Cloud Run (`v2`) or Emulator function logs in real time |
+| `ketrik-firestore-studio.watchDocumentTriggers` | Document / Collection / Editor Title | Dual listener: watch matched Cloud Function logs + live document `onSnapshot` |
+| `ketrik-firestore-studio.invokeCloudFunction` | Function Context Menu (`$(play)`) | Interactive runner for `onRequest`, Firebase `onCall`, and Emulator CloudEvents |
 
 ---
 

@@ -3,6 +3,7 @@ import { ConnectionManager } from "../connections/ConnectionManager";
 import { DatabaseConfigService } from "./DatabaseConfigService";
 import { getDatabaseConfigHtml } from "./databaseConfigHtml";
 import { IndexesService } from "../indexes/indexesService";
+import { CloudFunctionsService } from "../functions/CloudFunctionsService";
 
 // Registry of active database config webview panels keyed by connectionId
 const activeConfigPanels = new Map<string, vscode.WebviewPanel>();
@@ -82,13 +83,32 @@ export async function openDatabaseConfiguration(target?: { connectionId?: string
     }
   };
 
+  const loadFunctionsSummary = async () => {
+    try {
+      const fnSvc = CloudFunctionsService.getInstance();
+      const res = await fnSvc.listFunctions(conn.id).catch(() => ({ functions: [], localOnlyFunctions: [] }));
+      const dbId = conn.databaseId || "(default)";
+      return {
+        totalFunctions: res.functions.length,
+        v2Count: res.functions.filter((f) => f.environment !== "GEN_1").length,
+        firestoreTriggerCount: res.functions.filter(
+          (f) => f.triggerKind === "firestore" && ((f.firestoreTrigger?.database || "(default)") === dbId || f.firestoreTrigger?.database === "*")
+        ).length,
+      };
+    } catch {
+      return { totalFunctions: 0, v2Count: 0, firestoreTriggerCount: 0 };
+    }
+  };
+
   const configService = DatabaseConfigService.getInstance();
   let initialConfig;
-  let initialIndexSummary = { compositeCount: 0, ttlPolicies: [] as Array<{ collectionGroup: string; fieldPath: string; state: string }> };
+  let currentIndexSummary = { compositeCount: 0, ttlPolicies: [] as Array<{ collectionGroup: string; fieldPath: string; state: string }> };
+  let currentFnSummary = { totalFunctions: 0, v2Count: 0, firestoreTriggerCount: 0 };
   try {
-    [initialConfig, initialIndexSummary] = await Promise.all([
+    [initialConfig, currentIndexSummary, currentFnSummary] = await Promise.all([
       configService.getDatabaseConfig(conn.id),
       loadIndexSummary(),
+      loadFunctionsSummary(),
     ]);
   } catch (err: any) {
     vscode.window.showErrorMessage(`Failed to load database configuration for ${conn.name}: ${err?.message || err}`);
@@ -109,7 +129,7 @@ export async function openDatabaseConfiguration(target?: { connectionId?: string
   );
 
   activeConfigPanels.set(conn.id, panel);
-  panel.webview.html = getDatabaseConfigHtml(initialConfig, conn.name, initialIndexSummary);
+  panel.webview.html = getDatabaseConfigHtml(initialConfig, conn.name, currentIndexSummary, currentFnSummary);
 
   let messageSub: vscode.Disposable | undefined;
 
@@ -122,11 +142,14 @@ export async function openDatabaseConfiguration(target?: { connectionId?: string
   messageSub = panel.webview.onDidReceiveMessage(async (message) => {
     if (message.command === "refresh") {
       try {
-        const [freshConfig, idxSummary] = await Promise.all([
+        const [freshConfig, idxSummary, fnSummary] = await Promise.all([
           configService.getDatabaseConfig(conn.id, true),
           loadIndexSummary(),
+          loadFunctionsSummary(),
         ]);
-        panel.webview.html = getDatabaseConfigHtml(freshConfig, conn.name, idxSummary);
+        currentIndexSummary = idxSummary;
+        currentFnSummary = fnSummary;
+        panel.webview.html = getDatabaseConfigHtml(freshConfig, conn.name, currentIndexSummary, currentFnSummary);
         vscode.window.showInformationMessage(`Refreshed database configuration for '${conn.name}'.`);
       } catch (err: any) {
         vscode.window.showErrorMessage(`Failed to refresh database configuration: ${err?.message || err}`);
@@ -137,7 +160,7 @@ export async function openDatabaseConfiguration(target?: { connectionId?: string
       if (!ConnectionManager.getInstance().ensureWritable(conn.id, "update database configuration")) {
         try {
           const fresh = await configService.getDatabaseConfig(conn.id, true);
-          panel.webview.html = getDatabaseConfigHtml(fresh, conn.name);
+          panel.webview.html = getDatabaseConfigHtml(fresh, conn.name, currentIndexSummary, currentFnSummary);
         } catch {}
         return;
       }
@@ -152,7 +175,7 @@ export async function openDatabaseConfiguration(target?: { connectionId?: string
           },
           async () => {
             const updated = await configService.updateDatabaseConfig(conn.id, { [setting]: value });
-            panel.webview.html = getDatabaseConfigHtml(updated, conn.name);
+            panel.webview.html = getDatabaseConfigHtml(updated, conn.name, currentIndexSummary, currentFnSummary);
           }
         );
         vscode.window.showInformationMessage(`Successfully updated ${setting} to ${value}.`);
@@ -161,7 +184,7 @@ export async function openDatabaseConfiguration(target?: { connectionId?: string
         // Reload previous config to reset UI toggles
         try {
           const fresh = await configService.getDatabaseConfig(conn.id);
-          panel.webview.html = getDatabaseConfigHtml(fresh, conn.name);
+          panel.webview.html = getDatabaseConfigHtml(fresh, conn.name, currentIndexSummary, currentFnSummary);
         } catch {}
       }
     }
@@ -179,6 +202,10 @@ export async function openDatabaseConfiguration(target?: { connectionId?: string
 
     if (message.command === "openIndexesTable") {
       await vscode.commands.executeCommand("ketrik-firestore-studio.openIndexesAsTable", { connectionId: conn.id });
+    }
+
+    if (message.command === "openFunctionsTable") {
+      await vscode.commands.executeCommand("ketrik-firestore-studio.openFunctionsAsTable", { connectionId: conn.id });
     }
   });
 }

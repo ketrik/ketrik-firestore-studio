@@ -92,6 +92,9 @@ import { generateSyntheticDataCommand } from "./commands/syntheticDataCommands";
 import { registerIndexCommands } from "./commands/indexCommands";
 import { registerStorageCommands } from "./storage/storageCommands";
 import { registerSecretCommands } from "./secrets/secretCommands";
+import { registerFunctionCommands } from "./commands/functionCommands";
+import { CloudFunctionsService } from "./functions/CloudFunctionsService";
+import { FunctionLogsService } from "./functions/FunctionLogsService";
 import { exportCollectionCommand, importCollectionCommand } from "./commands/importExportCommands";
 
 import { convertDashboardFormatCommand } from "./commands/dashboardCommands";
@@ -227,6 +230,8 @@ export async function activate(context: vscode.ExtensionContext) {
   // Initialize SecretManagerService singleton
   context.subscriptions.push(SecretManagerService.getInstance());
   context.subscriptions.push(CostService.getInstance());
+  context.subscriptions.push(CloudFunctionsService.getInstance());
+  context.subscriptions.push(FunctionLogsService.getInstance());
 
   void vscode.commands.executeCommand(
     "setContext",
@@ -1072,6 +1077,7 @@ export async function activate(context: vscode.ExtensionContext) {
   registerIndexCommands(context, explorerDataProvider);
   registerStorageCommands(context, explorerDataProvider);
   registerSecretCommands(context, explorerDataProvider);
+  registerFunctionCommands(context, explorerDataProvider);
 
   // Automatically enforce JSON syntax highlighting for all opened Firestore JSON documents
   const ensureVirtualDocLanguage = (document: vscode.TextDocument) => {
@@ -1099,6 +1105,8 @@ export async function activate(context: vscode.ExtensionContext) {
 }
 
 export async function deactivate(): Promise<void> {
+  FunctionLogsService.getInstance().dispose();
+  CloudFunctionsService.getInstance().dispose();
   SecretManagerService.getInstance().clearAll();
   CostService.getInstance().dispose();
   await ConnectionManager.getInstance().dispose();

@@ -10,7 +10,7 @@
     "nosql",
     "vscode"
   ],
-  "version": "1.23.0",
+  "version": "1.24.0",
   "publisher": "ketrik",
   "icon": "media/logo.png",
   "repository": {
@@ -328,6 +328,12 @@
           "type": "boolean",
           "default": true,
           "description": "Display a notification alert when daily Firestore read/write quota exceeds configured budget thresholds.",
+          "scope": "window"
+        },
+        "ketrik-firestore-studio.warnOnProductionTriggerWrite": {
+          "type": "boolean",
+          "default": false,
+          "description": "When enabled, prompts for confirmation before saving a Production Firestore document if active Cloud Functions (v2) are wired to trigger on writes to that document.",
           "scope": "window"
         }
       }
@@ -1254,6 +1260,66 @@
         "category": "Firestore Studio",
         "title": "Refresh Secrets",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "ketrik-firestore-studio.openFunctionsAsTable",
+        "category": "Firestore Studio",
+        "title": "Open Cloud Functions (v2) & Live Logs...",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "ketrik-firestore-studio.refreshFunctions",
+        "category": "Firestore Studio",
+        "title": "Refresh Cloud Functions",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ketrik-firestore-studio.inspectCloudFunction",
+        "category": "Firestore Studio",
+        "title": "Inspect Cloud Function Details",
+        "icon": "$(info)"
+      },
+      {
+        "command": "ketrik-firestore-studio.listenFunctionLogs",
+        "category": "Firestore Studio",
+        "title": "Listen to Cloud Function Logs",
+        "icon": "$(radio-tower)"
+      },
+      {
+        "command": "ketrik-firestore-studio.watchDocumentTriggers",
+        "category": "Firestore Studio",
+        "title": "Watch Firestore Triggers (Live Logs + Auto-Reload)",
+        "icon": "$(radio-tower)"
+      },
+      {
+        "command": "ketrik-firestore-studio.stopFunctionListeners",
+        "category": "Firestore Studio",
+        "title": "Stop All Cloud Function Listeners",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "ketrik-firestore-studio.invokeCloudFunction",
+        "category": "Firestore Studio",
+        "title": "Test / Invoke Cloud Function...",
+        "icon": "$(play)"
+      },
+      {
+        "command": "ketrik-firestore-studio.openFunctionSource",
+        "category": "Firestore Studio",
+        "title": "Jump to Function Source Code",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "ketrik-firestore-studio.copyFunctionUrl",
+        "category": "Firestore Studio",
+        "title": "Copy Function URL",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "ketrik-firestore-studio.openFunctionInConsole",
+        "category": "Firestore Studio",
+        "title": "Open Function in Google Cloud Console",
+        "icon": "$(link-external)"
       }
     ],
     "submenus": [
@@ -1349,6 +1415,11 @@
           "command": "ketrik-firestore-studio.compareDocumentWithInstance",
           "when": "resourceScheme == ketrik-firestore-studio && resourceExtname == .json",
           "group": "2_edit@2"
+        },
+        {
+          "command": "ketrik-firestore-studio.watchDocumentTriggers",
+          "when": "resourceScheme == ketrik-firestore-studio && resourceExtname == .json",
+          "group": "2_edit@3"
         },
         {
           "command": "ketrik-firestore-studio.deleteDocument",
@@ -1705,6 +1776,86 @@
           "command": "ketrik-firestore-studio.openCostSimulator",
           "when": "view == ketrik-firestore-studio-view && viewItem == 'costQuotaBranch'",
           "group": "1_actions@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.openFunctionsAsTable",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunctionsBranch:/",
+          "group": "inline@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.listenFunctionLogs",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunctionsBranch:/",
+          "group": "inline@2"
+        },
+        {
+          "command": "ketrik-firestore-studio.refreshFunctions",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunctionsBranch:/",
+          "group": "inline@3"
+        },
+        {
+          "command": "ketrik-firestore-studio.openFunctionsAsTable",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunctionsBranch:/",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.listenFunctionLogs",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunctionsBranch:/",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "ketrik-firestore-studio.refreshFunctions",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunctionsBranch:/",
+          "group": "7_refresh@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.openFunctionsAsTable",
+          "when": "view == ketrik-firestore-studio-view && viewItem == 'cloudFunctionGroup'",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.listenFunctionLogs",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunction:/",
+          "group": "inline@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.invokeCloudFunction",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunction:(https|callable|firestore):/",
+          "group": "inline@2"
+        },
+        {
+          "command": "ketrik-firestore-studio.openFunctionSource",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunction:[^:]+:hasSource:/",
+          "group": "inline@3"
+        },
+        {
+          "command": "ketrik-firestore-studio.inspectCloudFunction",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunction:/",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.listenFunctionLogs",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunction:/",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "ketrik-firestore-studio.invokeCloudFunction",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunction:/",
+          "group": "1_actions@3"
+        },
+        {
+          "command": "ketrik-firestore-studio.openFunctionSource",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunction:[^:]+:hasSource:/",
+          "group": "2_code@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.copyFunctionUrl",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunction:(https|callable):/",
+          "group": "3_clipboard@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.openFunctionInConsole",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^cloudFunction:/",
+          "group": "4_external@1"
         },
         {
           "command": "ketrik-firestore-studio.uploadStorageFile",
@@ -2464,6 +2615,11 @@
           "group": "3_pitr@1"
         },
         {
+          "command": "ketrik-firestore-studio.openFunctionsAsTable",
+          "when": "viewItem =~ /^connection:(cloud|emulator):/",
+          "group": "3_pitr@2"
+        },
+        {
           "command": "ketrik-firestore-studio.openInConsole",
           "when": "viewItem =~ /^connection:(cloud|emulator):/",
           "group": "4_external@1"
@@ -2577,6 +2733,16 @@
           "group": "2_data@5"
         },
         {
+          "command": "ketrik-firestore-studio.openFunctionsAsTable",
+          "when": "viewItem =~ /^collection:(cloud|emulator):/",
+          "group": "2_data@6"
+        },
+        {
+          "command": "ketrik-firestore-studio.watchDocumentTriggers",
+          "when": "viewItem =~ /^collection:(cloud|emulator):/",
+          "group": "2_data@7"
+        },
+        {
           "command": "ketrik-firestore-studio.consolidateCollection",
           "when": "viewItem =~ /^collection:(cloud|emulator):.*:rw$/",
           "group": "3_migrations@1"
@@ -2626,6 +2792,11 @@
           "command": "ketrik-firestore-studio.openTimeTravel",
           "when": "viewItem =~ /^document:cloud:exists:/",
           "group": "1_history@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.watchDocumentTriggers",
+          "when": "viewItem =~ /^document:(cloud|emulator):exists:/",
+          "group": "1_history@3"
         },
         {
           "command": "ketrik-firestore-studio.compareDocumentWithInstance",
@@ -2859,6 +3030,22 @@
         },
         {
           "command": "ketrik-firestore-studio.openInConsole",
+          "when": "false"
+        },
+        {
+          "command": "ketrik-firestore-studio.inspectCloudFunction",
+          "when": "false"
+        },
+        {
+          "command": "ketrik-firestore-studio.openFunctionSource",
+          "when": "false"
+        },
+        {
+          "command": "ketrik-firestore-studio.copyFunctionUrl",
+          "when": "false"
+        },
+        {
+          "command": "ketrik-firestore-studio.openFunctionInConsole",
           "when": "false"
         }
       ]

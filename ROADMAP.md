@@ -28,10 +28,12 @@ timeline
         2026-11-15 : v1.22.0 Secret Manager Table View, Delete Secret & Docs
         2026-11-23 : v1.22.1 Deletion Safety, Auth Profile Cascade, Production Shields & Performance
         2026-11-24 : v1.23.0 Firestore Indexing Suite, Vector Indexes, Native TTL Policies & Query Explain
+        2026-11-28 : v1.24.0 Cloud Functions (2nd Gen) Explorer, Trigger Listener & Runner
     section Planned
-        Q1 2027 : v1.24.0 PII Masking, Auth Multi-Tenancy & Schema Contract Linter
-        Q2 2027 : v1.25.0 Universal Cross-Collection Search & AI Queries
+        Q1 2027 : v1.25.0 PII Masking, Auth Multi-Tenancy & Schema Contract Linter
+        Q2 2027 : v1.26.0 Universal Cross-Collection Search & AI Queries
         Q3 2027 : v2.0.0 Security Rules Simulator, Storage Rules & Cross-Env Sync
+        Q4 2027 : v2.1.0 Cloud Scheduler & Pub/Sub Event Studio
 ```
 
 ---
@@ -73,9 +75,11 @@ timeline
 | **v1.22.0** | Shipped | 2026-11-15 | Secret Manager Table View (100s of secrets) & Delete Secret (`deleteSecret`), Time-Travel & PITR Guide, Table/Graph & Core Improvements |
 | **v1.22.1** | Shipped | 2026-11-23 | Deletion safety & Auth profile deep-delete, bulk Auth delete, configurable profile collection, Production type-to-confirm shields, Explorer multi-select delete, BulkWriter resilience & CPU/memory optimizations |
 | **v1.23.0** | Shipped | 2026-11-24 | Firestore Indexing & TTL Explorer table (`openIndexesAsTable`), Vector indexes (`vectorConfig`), Single-Field overrides & Custom Scope Matrix, `create_composite=` auto-decoder, JSON Schema validation, Native TTL policies & GC/unindexed badges, Document 40K index-entry estimator, Query Explain (`EXPLAIN ANALYZE`) & `Order By` bookmarks |
-| **v1.24.0** | Planned | Q1 2027 | PII Data Masking & Anonymization Engine, Identity Platform Multi-Tenancy (Auth tenant switching), Schema Contract Linter & Validator (TypeScript/Zod audit) |
-| **v1.25.0** | Planned | Q2 2027 | Universal Cross-Collection Search (`Ctrl+Alt+F`), Natural Language AI Query Builder (`vscode.lm`) |
+| **v1.24.0** | Shipped | 2026-11-28 | Cloud Functions (2nd Gen / v2) Explorer & Table, Eventarc Firestore Trigger Badges & Dual Watch Listener, Live Cloud Run Log Tailing, Workspace Source Jump, and Interactive HTTP/`onCall`/CloudEvent Runner |
+| **v1.25.0** | Planned | Q1 2027 | PII Data Masking & Anonymization Engine, Identity Platform Multi-Tenancy (Auth tenant switching), Schema Contract Linter & Validator (TypeScript/Zod audit) |
+| **v1.26.0** | Planned | Q2 2027 | Universal Cross-Collection Search (`Ctrl+Alt+F`), Natural Language AI Query Builder (`vscode.lm`) |
 | **v2.0.0** | Future | Q3 2027 | Interactive Security Rules simulator & test runner, Cloud Storage security rules (`storage.rules`), cross-environment data & schema diff viewer |
+| **v2.1.0** | Future | Q4 2027 | Cloud Scheduler cron inspector & manual runner, Pub/Sub topic publisher & event studio |
 
 ---
 
@@ -355,7 +359,7 @@ timeline
 
 ---
 
-### [v1.21.0] — Collection Data Hygiene, Bulk Field Transformer & Safety Shields (Target: Q1 2027)
+### [v1.21.0] — Collection Data Hygiene, Bulk Field Transformer & Safety Shields (Shipped: 2026-11-14)
 
 *Theme: Schema sanitation, batch type-casting, default backfills, 1-click auto-fix from Schema Drift Analyzer, connection-level read-only guards, and environment color shields.*
 
@@ -385,48 +389,80 @@ timeline
 
 ---
 
-### [v1.22.0] — PII Data Masking & Query Explain (Target: Q2 2027)
+### [v1.22.0] — Secret Manager Table View, Delete Secret & Docs (Shipped: 2026-11-15)
 
-*Theme: GDPR/HIPAA-compliant data sanitization, secure production-to-staging replication, and Firestore Query Explain execution profiling.*
+*Theme: High-scale Secret Manager table management, safe secret deletion, and Time-Travel / PITR documentation.*
+
+* **Secret Manager Table View**: Paginated tabular inspector for managing hundreds of Google Secret Manager secrets with instant filtering, metadata inspection, and payload actions.
+* **Delete Secret (`deleteSecret`)**: Safe secret deletion with confirmation guards and tree/table synchronization.
+* **Time-Travel & PITR Guide**: Comprehensive documentation and workflow polish for Point-in-Time Recovery, tables, and data graphs.
+
+---
+
+### [v1.22.1] — Deletion Safety, Auth Profile Cascade, Production Shields & Performance (Shipped: 2026-11-23)
+
+*Theme: Enterprise deletion safety, deep Auth + profile cascade cleanup, production type-to-confirm shields, and batch resilience.*
+
+* **Auth Profile Collection & Deep Cascade Deletion**: Configurable `authProfileCollection` with bounded `uid` fallback, bulk Auth deletion (`auth.deleteUsers()`), "Delete Profile Doc Only" & reverse Auth cleanup prompts, and named-database scope warnings.
+* **Production Type-to-Confirm Shields**: Requires typing the target identifier before destructive operations on `production` connections, plus live Read-Only / Environment badges across all webviews.
+* **Explorer Multi-Select Delete & `BulkWriter` Resilience**: Multi-select document/user deletion, array-item multi-delete, `BulkWriter` error isolation, and debounced cross-view delete sync.
+
+---
+
+### [v1.23.0] — Firestore Indexing Suite, Vector Indexes, Native TTL Policies & Query Explain (Shipped: 2026-11-24)
+
+*Theme: Full-lifecycle Firestore composite & vector index management, single-field overrides, native TTL policies, and server-side Query Explain profiling.*
+
+* **Indexes & TTL Explorer Webview (`openIndexesAsTable`)**:
+  * Unified tabbed UI for **Composite & Vector Indexes** and **Field Overrides & TTL Policies**, with collection group pre-filtering, search, state/sync filters (`Synced`, `Drifted`, `Cloud Only`, `Local Only`), and 10s automatic polling for `CREATING` states.
+  * 1-click single-index and single-override **Deploy**, bulk index deletion, **`NEEDS_REPAIR` Rebuild**, an **Index Health Advisor** banner, and graceful **Local JSON / Emulator** fallback mode.
+* **Vector Indexes, Single-Field Overrides & Auto-Decoder**:
+  * Full `vectorConfig` kNN index support, `COLLECTION_RECURSIVE` query scope, and right-click Vector index creation on Explorer array fields.
+  * Single-field overrides (`manageFieldOverride`) with **Collection Group Indexing**, **Custom Scope Matrix**, **Exempt Field**, **Restore Default**, wildcard `*` (`__default__`) mapping, `firestore-indexes.schema.json` JSON Schema validation, and `firebase.json` multi-database path resolution.
+  * **Missing Index Error Auto-Decoder (`handleMissingIndexError`)**: Decodes `create_composite=` protobuf links directly into 1-click Cloud creation or `firestore.indexes.json` staging.
+* **Native Firestore TTL Policies & Document Index Diagnostics**:
+  * Configure TTL policies (`manageTtlPolicy`) with production type-to-confirm shields, `⏳ TTL` (`⚠️ Expired — Pending GC`) and `🚫 Unindexed` badges in Explorer & Collection Table headers, and an **Indexes & TTL Summary Card** in Database Configuration.
+  * **Document Index Entry Estimator**: Estimates per-document index entries against Firestore's `40,000` limit and flags UTF-8 strings >1,500 bytes in the status bar tooltip.
+* **Query Explain (`EXPLAIN ANALYZE`) & Collection Table Enhancements**:
+  * **`⚡ Explain`** action in Collection Table for standard, `Order By`, and Vector kNN queries showing indexes used, entries scanned vs. docs returned, and execution time.
+  * Upgraded **Query Bookmarks** preserving `matchMode`, `orderByField`, and `orderByDir`, plus Explorer `IndexCollectionGroupItem` grouping (≥15 indexes) with context menus.
+
+---
+
+### [v1.24.0] — Cloud Functions (2nd Gen) Explorer, Live Log Listener & Trigger Correlation (Shipped: 2026-11-28)
+
+*Theme: Full-lifecycle 2nd Gen Cloud Functions discovery, Eventarc Firestore trigger correlation, real-time Cloud Run log tailing, dual document trigger watching, and interactive endpoint invocation.*
+
+* **Cloud Functions (`v2`) Explorer & Table (`openFunctionsAsTable`)**:
+  * Discovers deployed `GEN_2` functions across all regions (`cloudfunctions.googleapis.com/v2`) and Local Emulator functions (`:5001` / `:4400`), with automatic `[Legacy v1]` badging for migrating projects.
+  * Inspect Cloud Run compute specs (memory, vCPU, concurrency, min/max instances, timeout), 24h Cloud Monitoring request & error rate telemetry, Secret Manager bindings (1-click jump to Studio Secret Manager), and workspace source handler links (`Synced`, `Cloud Only`, `Local Only`).
+* **Deep Firestore $\leftrightarrow$ Function Trigger Correlation**:
+  * Matches Eventarc Firestore triggers (`created`, `updated`, `deleted`, `written`, and `withAuthContext`) against exact named `databaseId` and wildcard path patterns (`{id}`, `{col=**}`).
+  * Displays `⚡` trigger badges directly on Explorer Collections, Collection Table headers, and the Document Size status bar, with optional `warnOnProductionTriggerWrite` safety guards.
+* **Real-Time "Listen" Suite & Dual Document Trigger Watcher**:
+  * Live Cloud Logging v2 (`cloud_run_revision`) and Emulator log streaming into both the Functions Webview Drawer (with trace/execution grouping & structured JSON payloads) and a native VS Code Output Channel.
+  * **Watch Firestore Triggers (`watchDocumentTriggers`)**: Simultaneously tails matched Cloud Function logs and attaches an `onSnapshot` listener to the edited document so function write-backs reload live in the IDE.
+* **Interactive HTTP, Callable (`onCall`) & CloudEvent Runner**:
+  * Test `onRequest` and Firebase `onCall` endpoints with Firebase Auth user impersonation or OIDC auth, plus simulate Firestore CloudEvents against the Local Emulator.
+
+---
+
+### [v1.25.0] — PII Data Masking, Auth Multi-Tenancy & Schema Contract Linter (Target: Q1 2027)
+
+*Theme: GDPR/HIPAA-compliant data sanitization, Identity Platform multi-tenancy, and proactive database schema validation.*
 
 * **Anonymization Engine for Cross-Instance Replication**:
   * Seamlessly integrated into `copyCollectionToInstance`, `copyMultipleCollections`, and collection export wizards.
-  * Prevents live customer PII (names, emails, phone numbers, addresses, auth credentials) from leaking into developer laptops, local emulators, or staging databases.
-* **Configurable Masking Rulebook (`.firestore/anonymize.json`)**:
-  * **Email Masking**: Replace with synthetic emails (`user_{index}@example.com`) or partially masked addresses (`j***@corp.com`).
-  * **Phone & Identity Scrambling**: Synthesize realistic test telephone numbers, names, and postal addresses using deterministic faker seeds.
-  * **Field Redaction / Stripping**: Strip sensitive credentials entirely (`passwordHash`, `stripeCustomerId`, `apiKeys`, `tokens`).
-* **Masking Profiles**: Save and reuse anonymization profiles across different staging environments.
-* **Firestore Query Explain (`EXPLAIN` / `EXPLAIN ANALYZE`) & Index Profiler**:
-  * Dedicated **"⚡ Explain Query"** action in Collection Table query builder toolbar.
-  * Evaluates planner statistics and server execution metrics via official Firestore Admin explain API.
-  * Displays index selection breakdown (Optimal Index vs. Multiple Index Merge), **Index Entries Scanned vs. Documents Returned**, and billable read costs.
+  * Configurable masking rulebook (`.firestore/anonymize.json`) with email masking, deterministic faker scrambling for phone/names/addresses, field redaction, and reusable masking profiles.
+* **Identity Platform Multi-Tenancy**:
+  * Switch and inspect Firebase Auth tenants (`tenantId`) directly from the Explorer tree and Auth Users Table.
+* **Collection Schema Contract Linter**:
+  * Point Studio to a workspace TypeScript interface, Zod schema (`z.object({...})`), or JSON Schema to audit live collections for missing required fields, type mismatches, enum violations, and stray legacy fields.
+  * In-table validation highlights with **"Show only invalid documents"** filter and batch auto-fix suggestions.
 
 ---
 
-### [v1.23.0] — Schema Contract Linter & Native TTL Policies (Target: Q2 2027)
-
-*Theme: Proactive database schema validation, contract enforcement, and Firestore Time-to-Live (TTL) policy management.*
-
-* **Collection Schema Linter**:
-  * Point Studio to a workspace TypeScript interface, Zod schema (`z.object({...})`), or JSON Schema.
-  * Audits live collections in the background and highlights structural anomalies:
-    * ❌ Missing required fields.
-    * ⚠️ Type mismatches (e.g. expected `number`, found `string`).
-    * ⚠️ Enum violations (e.g. invalid status string).
-    * ⚠️ Unrecognized or stray legacy fields.
-* **In-Table Validation View**:
-  * Table view highlights non-compliant cells with warning squiggles and tooltips.
-  * 1-Click filter: **"Show only invalid documents"** to quickly triage bad records.
-  * Batch auto-fix suggestions for common anomalies (e.g. type coercion, default values).
-* **Native Firestore Time-to-Live (TTL) Policy Inspector & Controls**:
-  * Inspect deployed collection group TTL policies (`ttlConfig`) directly within Database Configuration.
-  * Visual hourglass badges (`⏳ TTL`) in tree and table views indicating expiration timestamp fields.
-  * Highlights documents already past expiration that are awaiting background asynchronous garbage collection (`⚠️ Expired — Pending GC`).
-
----
-
-### [v1.24.0] — Universal Cross-Collection Search & AI Natural Language Queries (Target: Q2 2027)
+### [v1.26.0] — Universal Cross-Collection Search & AI Natural Language Queries (Target: Q2 2027)
 
 *Theme: Global entity resolution, multi-collection lookup, and AI-assisted query generation.*
 
@@ -460,5 +496,16 @@ timeline
   * 1-Click selective promotion/sync of documents from Staging to Production with diff preview and confirmation.
 * **Unified Multi-Tab Studio Dashboard**:
   * Unified workspace tab integrating Collections, Auth Users, Rules, Storage Buckets, and Metrics.
+
+---
+
+### [v2.1.0] — Cloud Scheduler & Pub/Sub Event Studio (Target: Q4 2027)
+
+*Theme: Scheduled job introspection, manual cron execution, and Cloud Pub/Sub event testing.*
+
+* **Cloud Scheduler Inspector & Runner**:
+  * Browse scheduled cron jobs triggering Cloud Functions (`onSchedule`), inspect next run times and last execution status, and trigger manual runs with 1 click.
+* **Pub/Sub Topic Publisher & Event Studio**:
+  * Inspect Cloud Pub/Sub topics and subscriptions wired to `onMessagePublished` v2 triggers and publish test JSON messages directly from VS Code.
 
 

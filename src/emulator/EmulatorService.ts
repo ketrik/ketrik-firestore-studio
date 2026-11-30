@@ -19,6 +19,9 @@ export interface DetectedEmulatorConfig {
   authHost?: string;
   storagePort?: number;
   storageHost?: string;
+  functionsPort?: number;
+  functionsHost?: string;
+  hubPort?: number;
   uiPort?: number;
   uiHost?: string;
   uiEnabled: boolean;
@@ -266,6 +269,9 @@ export class EmulatorService implements vscode.Disposable {
     const authHost = emulators?.auth?.host || "127.0.0.1";
     const storagePort = emulators?.storage?.port ? Number(emulators.storage.port) : 9199;
     const storageHost = emulators?.storage?.host || "127.0.0.1";
+    const functionsPort = emulators?.functions?.port ? Number(emulators.functions.port) : 5001;
+    const functionsHost = emulators?.functions?.host || "127.0.0.1";
+    const hubPort = emulators?.hub?.port ? Number(emulators.hub.port) : 4400;
     const uiPort = emulators?.ui?.port ? Number(emulators.ui.port) : 4000;
     const uiHost = emulators?.ui?.host || "127.0.0.1";
     const uiEnabled = emulators?.ui?.enabled !== false;
@@ -282,6 +288,9 @@ export class EmulatorService implements vscode.Disposable {
       authHost,
       storagePort,
       storageHost,
+      functionsPort,
+      functionsHost,
+      hubPort,
       uiPort,
       uiHost,
       uiEnabled,

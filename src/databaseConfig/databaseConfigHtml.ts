@@ -15,10 +15,17 @@ export interface DatabaseIndexSummary {
   ttlPolicies: Array<{ collectionGroup: string; fieldPath: string; state: string }>;
 }
 
+export interface DatabaseFunctionsSummary {
+  totalFunctions: number;
+  v2Count: number;
+  firestoreTriggerCount: number;
+}
+
 export function getDatabaseConfigHtml(
   data: DatabaseMetadata,
   connectionName: string,
-  indexSummary?: DatabaseIndexSummary
+  indexSummary?: DatabaseIndexSummary,
+  functionsSummary?: DatabaseFunctionsSummary
 ): string {
   const isPitrEnabled = data.pointInTimeRecoveryEnablement === "POINT_IN_TIME_RECOVERY_ENABLED";
   const isDeleteProtected = data.deleteProtectionState === "DELETE_PROTECTION_ENABLED";
@@ -468,6 +475,24 @@ export function getDatabaseConfigHtml(
     </div>
   </div>
 
+  <!-- Section 3b: Cloud Functions (2nd Gen) & Triggers -->
+  <div class="card">
+    <div class="card-title">
+      <span>⚡ Cloud Functions (2nd Gen) &amp; Triggers</span>
+      <button class="btn btn-primary" id="btnOpenFunctionsTable">⚡ Open Cloud Functions Explorer</button>
+    </div>
+    <div class="card-desc">
+      2nd Gen Cloud Functions &amp; Eventarc Firestore triggers deployed on this project / database.
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-label">Deployed Cloud Functions</div>
+        <div class="setting-sub">${functionsSummary?.v2Count ?? 0} 2nd Gen (v2) function(s) • ${functionsSummary?.firestoreTriggerCount ?? 0} Firestore trigger(s)</div>
+      </div>
+      <div style="font-size: 13px; font-weight: 600;">${functionsSummary?.totalFunctions ?? 0}</div>
+    </div>
+  </div>
+
   <!-- Section 4: Metadata -->
   <div class="card">
     <div class="card-title">
@@ -538,6 +563,10 @@ export function getDatabaseConfigHtml(
 
     document.getElementById("btnOpenIndexesTable")?.addEventListener("click", () => {
       vscode.postMessage({ command: "openIndexesTable" });
+    });
+
+    document.getElementById("btnOpenFunctionsTable")?.addEventListener("click", () => {
+      vscode.postMessage({ command: "openFunctionsTable" });
     });
 
     document.getElementById("togglePitr")?.addEventListener("change", (e) => {

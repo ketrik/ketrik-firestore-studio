@@ -31,17 +31,28 @@ import {
   SecretManagerBranchItem,
   SecretTreeItem,
   SecretVersionTreeItem,
+  CloudFunctionsBranchItem,
+  CloudFunctionGroupItem,
+  CloudFunctionItem,
 } from "./items";
-import { SecretManagerService } from "../secrets/SecretManagerService";
+import { CloudFunctionsService } from "../functions/CloudFunctionsService";
 import { AuthService } from "../auth/AuthService";
 import { IndexesService } from "../indexes/indexesService";
-import { StorageService } from "../storage/storageService";
 import { parseHostPort, probePort } from "../emulator/portUtils";
 import { LocalJsonService } from "../services/LocalJsonService";
 import { isTimestampLike, timestampToDate } from "../utils/timestampUtils";
 import { CostService } from "../cost/costService";
 import { matchesSearchTerm } from "../webview/common/tableUtils";
 import { handleMissingIndexError } from "../commands/indexCommands";
+import {
+  loadAuthUsersBranch,
+  loadCloudFunctionsBranch,
+  loadCompositeIndexesBranch,
+  loadSecretManagerBranch,
+  loadSecretVersionsBranch,
+  loadStorageBucketsBranch,
+  loadStorageFolderChildren,
+} from "./explorerServiceBranches";
 
 /** Maximum number of entries kept in the paging/orderBy state maps (LRU eviction). */
 const MAX_MAP_SIZE = 200;
@@ -78,6 +89,7 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
   private _connectionListener: vscode.Disposable;
   private _rulesListener: vscode.Disposable;
   private _configListener: vscode.Disposable;
+  private _functionsListener: vscode.Disposable;
 
   /** Canonical registry of live TreeItem instances currently tracked by VS Code's TreeView. */
   private _liveNodes = new Map<string, Item>();
@@ -205,6 +217,46 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
   private _revealingDoc: { connectionId: string; docPath: string; docId: string } | null = null;
   private _revealDebounceTimer: NodeJS.Timeout | undefined;
   private _indexPollTimers = new Map<string, NodeJS.Timeout>();
+  private _functionPollTimers = new Map<string, NodeJS.Timeout>();
+
+  private _branchLoaderCallbacks() {
+    return {
+      clearIndexPoll: (connId: string) => {
+        const t = this._indexPollTimers.get(connId);
+        if (t) {
+          clearTimeout(t);
+          this._indexPollTimers.delete(connId);
+        }
+      },
+      scheduleIndexPoll: (connId: string) => {
+        const timer = setTimeout(() => {
+          this._indexPollTimers.delete(connId);
+          this._deleteCacheKey(`indexes:${connId}`);
+          const liveBranch = this._liveNodes.get(`indexes:${connId}`);
+          if (liveBranch) this._onDidChangeTreeData.fire(liveBranch);
+        }, 10000);
+        this._indexPollTimers.set(connId, timer);
+      },
+      clearFunctionPoll: (connId: string) => {
+        const t = this._functionPollTimers.get(connId);
+        if (t) {
+          clearTimeout(t);
+          this._functionPollTimers.delete(connId);
+        }
+      },
+      scheduleFunctionPoll: (connId: string) => {
+        const timer = setTimeout(() => {
+          this._functionPollTimers.delete(connId);
+          CloudFunctionsService.getInstance().clearCache(connId);
+          this._deleteCacheKey(`functions:${connId}`);
+          const liveBranch = this._liveNodes.get(`functions:${connId}`);
+          if (liveBranch) this._onDidChangeTreeData.fire(liveBranch);
+        }, 10000);
+        timer.unref?.();
+        this._functionPollTimers.set(connId, timer);
+      },
+    };
+  }
 
   private _deleteCacheKey(key: string): void {
     this._treeCache.delete(key);
@@ -320,6 +372,16 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
         }
       }
     });
+
+    this._functionsListener = CloudFunctionsService.getInstance().onDidChangeFunctions((connId) => {
+      // Refresh CollectionItem trigger badges in place without consuming Firestore reads
+      for (const node of this._liveNodes.values()) {
+        if (node instanceof CollectionItem && (!connId || node.connectionId === connId)) {
+          node.updateMeta(node.orderBy, node.filter, node.docCount);
+          this._onDidChangeTreeData.fire(node);
+        }
+      }
+    });
   }
 
   private getCacheTTL(): number {
@@ -341,6 +403,10 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
       clearTimeout(t);
     }
     this._indexPollTimers.clear();
+    for (const t of this._functionPollTimers.values()) {
+      clearTimeout(t);
+    }
+    this._functionPollTimers.clear();
     for (const d of this._treeViewDisposables) {
       d.dispose();
     }
@@ -359,6 +425,7 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
     this._connectionListener.dispose();
     this._rulesListener.dispose();
     this._configListener.dispose();
+    this._functionsListener.dispose();
     this._onDidChangeTreeData.dispose();
     this._paging.clear();
     this._authUsersPaging.clear();
@@ -560,6 +627,16 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
     if (element instanceof CompositeIndexesBranchItem || element instanceof CompositeIndexItem) {
       return this._liveNodes.get(`indexes:${element.connectionId}`) || (element instanceof CompositeIndexesBranchItem ? live : undefined);
     }
+    if (
+      element instanceof CloudFunctionsBranchItem ||
+      element instanceof CloudFunctionGroupItem ||
+      element instanceof CloudFunctionItem
+    ) {
+      return (
+        this._liveNodes.get(`functions:${element.connectionId}`) ||
+        (element instanceof CloudFunctionsBranchItem ? live : undefined)
+      );
+    }
     if (element instanceof StorageBucketsBranchItem) {
       return this._liveNodes.get(`storage:${element.connectionId}`) || live;
     }
@@ -750,6 +827,12 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
       if (targetBranch) {
         this._onDidChangeTreeData.fire(targetBranch);
       }
+    } else if (
+      element instanceof CloudFunctionsBranchItem ||
+      element instanceof CloudFunctionGroupItem ||
+      element instanceof CloudFunctionItem
+    ) {
+      this.refreshFunctions(element.connectionId, element instanceof CloudFunctionsBranchItem ? (live as CloudFunctionsBranchItem) : undefined);
     } else if (element instanceof StorageBucketsBranchItem) {
       this._deleteCacheKey(`storage:${element.connectionId}`);
       const targetBranch = this._liveNodes.get(`storage:${element.connectionId}`) || live;
@@ -789,6 +872,7 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
         `storageFiles:${connId}:`,
         `secrets:${connId}`,
         `secretVersions:${connId}:`,
+        `functions:${connId}`,
       ];
       for (const p of prefixes) {
         this._deleteCacheKey(p);
@@ -991,6 +1075,23 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
     }
   }
 
+  /**
+   * Granularly invalidate and refresh the Cloud Functions (v2) branch for a connection.
+   */
+  public refreshFunctions(connectionId: string, branchElement?: CloudFunctionsBranchItem): void {
+    CloudFunctionsService.getInstance().clearCache(connectionId);
+    this._deleteCacheKey(`functions:${connectionId}`);
+    const targetBranch =
+      branchElement ??
+      this._liveNodes.get(`functions:${connectionId}`) ??
+      this._treeCache.get(`conn:${connectionId}`)?.items.find(
+        (it) => it instanceof CloudFunctionsBranchItem && it.connectionId === connectionId
+      );
+    if (targetBranch) {
+      this._onDidChangeTreeData.fire(targetBranch);
+    }
+  }
+
   public isDocumentExpanded(connectionId: string, docPath: string): boolean {
     return this._expandedDocIds.has(`doc:${connectionId}:${docPath}`);
   }
@@ -1083,12 +1184,27 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
     } else if (
       element instanceof AuthUsersBranchItem ||
       element instanceof CompositeIndexesBranchItem ||
+      element instanceof CloudFunctionsBranchItem ||
       element instanceof CostQuotaBranchItem ||
       element instanceof StorageBucketsBranchItem ||
       element instanceof SecretManagerBranchItem
     ) {
       const conn = this._connectionManager.getConnection(element.connectionId);
       return conn ? new ConnectionTreeItem(conn) : undefined;
+    } else if (element instanceof CloudFunctionGroupItem) {
+      return new CloudFunctionsBranchItem(element.connectionId);
+    } else if (element instanceof CloudFunctionItem) {
+      const groupPrefix = `functionGroup:${element.connectionId}:`;
+      for (const [id, node] of this._liveNodes.entries()) {
+        if (
+          id.startsWith(groupPrefix) &&
+          node instanceof CloudFunctionGroupItem &&
+          node.functions.some((f) => f.name === element.fn.name)
+        ) {
+          return node;
+        }
+      }
+      return new CloudFunctionsBranchItem(element.connectionId);
     } else if (element instanceof SecretTreeItem) {
       return new SecretManagerBranchItem(element.connectionId);
     } else if (element instanceof SecretVersionTreeItem) {
@@ -1147,6 +1263,8 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
         ? `auth:${element.connectionId}`
         : element instanceof CompositeIndexesBranchItem
         ? `indexes:${element.connectionId}`
+        : element instanceof CloudFunctionsBranchItem
+        ? `functions:${element.connectionId}`
         : element instanceof StorageBucketsBranchItem
         ? `storage:${element.connectionId}`
         : element instanceof StorageBucketTreeItem
@@ -1277,13 +1395,16 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
           }, filter, docCount);
         });
 
-        // Add Authentication, Composite Indexes, Cloud Storage, Secret Manager, and Cost & Quotas nodes alongside Root Collections
+        // Add Authentication, Composite Indexes, Cloud Functions (v2), Cloud Storage, Secret Manager, and Cost & Quotas nodes alongside Root Collections
         const authBranch = new AuthUsersBranchItem(element.config.id);
         const indexesBranch = new CompositeIndexesBranchItem(element.config.id);
+        const functionsBranch = new CloudFunctionsBranchItem(element.config.id);
         const storageBranch = new StorageBucketsBranchItem(element.config.id);
         const secretManagerBranch = new SecretManagerBranchItem(element.config.id);
         const costQuotaBranch = new CostQuotaBranchItem(element.config.id);
-        const items: Item[] = [authBranch, indexesBranch, storageBranch, secretManagerBranch, costQuotaBranch, ...collItems];
+        const items: Item[] = [authBranch, indexesBranch, functionsBranch, storageBranch, secretManagerBranch, costQuotaBranch, ...collItems];
+        // Silently warm Cloud Functions cache so collection ⚡ trigger badges appear automatically
+        void CloudFunctionsService.getInstance().ensureFunctionsLoaded(element.config.id);
         return storeAndReturn(items);
       } catch (err: any) {
         const isUnavailable =
@@ -1311,196 +1432,37 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
         return [];
       }
     } else if (element instanceof CompositeIndexesBranchItem) {
-      try {
-        const indexesService = IndexesService.getInstance();
-        const indexes = await indexesService.listCompositeIndexes(element.connectionId);
-
-        const existingTimer = this._indexPollTimers.get(element.connectionId);
-        if (existingTimer) {
-          clearTimeout(existingTimer);
-          this._indexPollTimers.delete(element.connectionId);
-        }
-        if (indexes.some((idx) => idx.state === "CREATING")) {
-          const timer = setTimeout(() => {
-            this._indexPollTimers.delete(element.connectionId);
-            this._deleteCacheKey(`indexes:${element.connectionId}`);
-            const liveBranch = this._liveNodes.get(`indexes:${element.connectionId}`);
-            if (liveBranch) {
-              this._onDidChangeTreeData.fire(liveBranch);
-            }
-          }, 10000);
-          this._indexPollTimers.set(element.connectionId, timer);
-        }
-
-        if (indexes.length === 0) {
-          return storeAndReturn([
-            new InfoMessageItem("No composite indexes deployed", "info", "infoMessage", {
-              command: "ketrik-firestore-studio.buildCompositeIndex",
-              title: "Create Composite Index",
-              arguments: [element],
-            }),
-          ]);
-        }
-
-        if (indexes.length >= 15) {
-          const grouped = new Map<string, typeof indexes>();
-          for (const idx of indexes) {
-            const arr = grouped.get(idx.collectionGroup) || [];
-            arr.push(idx);
-            grouped.set(idx.collectionGroup, arr);
-          }
-          const groupItems = Array.from(grouped.entries())
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([cg, list]) => new IndexCollectionGroupItem(element.connectionId, cg, list));
-          return storeAndReturn(groupItems);
-        }
-
-        const indexItems = indexes.map((idx) => new CompositeIndexItem(element.connectionId, idx));
-        return storeAndReturn(indexItems);
-      } catch (err: any) {
-        vscode.window.showErrorMessage(
-          `Failed to load Firestore composite indexes: ${err.message}`
-        );
-        return [];
-      }
+      return storeAndReturn(
+        await loadCompositeIndexesBranch(element, this._branchLoaderCallbacks())
+      );
     } else if (element instanceof IndexCollectionGroupItem) {
       return storeAndReturn(
         element.indexes.map((idx) => new CompositeIndexItem(element.connectionId, idx))
       );
+    } else if (element instanceof CloudFunctionsBranchItem) {
+      return storeAndReturn(
+        await loadCloudFunctionsBranch(element, this._branchLoaderCallbacks())
+      );
+    } else if (element instanceof CloudFunctionGroupItem) {
+      return storeAndReturn(
+        element.functions.map((fn) => new CloudFunctionItem(element.connectionId, fn))
+      );
     } else if (element instanceof StorageBucketsBranchItem) {
-      try {
-        const storageService = StorageService.getInstance();
-        const buckets = await storageService.listBuckets(element.connectionId);
-        if (buckets.length === 0) {
-          return storeAndReturn([]);
-        }
-        const bucketItems = buckets.map((b) => new StorageBucketTreeItem(element.connectionId, b.name));
-        return storeAndReturn(bucketItems);
-      } catch (err: any) {
-        vscode.window.showErrorMessage(`Failed to load Cloud Storage buckets: ${err.message}`);
-        return [];
-      }
+      return storeAndReturn(await loadStorageBucketsBranch(element));
     } else if (element instanceof SecretManagerBranchItem) {
-      try {
-        const secretService = SecretManagerService.getInstance();
-        const { secrets } = await secretService.listSecrets(element.connectionId);
-        if (secrets.length === 0) {
-          return storeAndReturn([
-            new InfoMessageItem("No secrets found in this project", "info", "infoMessage", {
-              command: "ketrik-firestore-studio.createSecret",
-              title: "Create Secret",
-              arguments: [element],
-            }),
-          ]);
-        }
-        const secretItems = secrets.map((sec) => new SecretTreeItem(element.connectionId, sec));
-        return storeAndReturn(secretItems);
-      } catch (err: any) {
-        const errMsg = err?.message || String(err);
-        vscode.window.showErrorMessage(`Failed to load Google Secret Manager secrets: ${errMsg}`);
-        // Return an actionable error item in the tree so it immediately stops spinning and informs the user
-        let actionItem: InfoMessageItem;
-        if (errMsg.includes("PERMISSION_DENIED") || errMsg.includes("Permission")) {
-          actionItem = new InfoMessageItem("Permission denied (Grant Secret Manager Secret Accessor / Viewer)", "lock", "secretError");
-        } else if (errMsg.includes("Could not load the default credentials") || errMsg.includes("authentication required")) {
-          actionItem = new InfoMessageItem("Authentication required (Run 'gcloud auth application-default login')", "key", "secretError");
-        } else {
-          actionItem = new InfoMessageItem(`Error: ${errMsg.slice(0, 80)}`, "warning", "secretError");
-        }
-        return storeAndReturn([actionItem]);
-      }
+      return storeAndReturn(await loadSecretManagerBranch(element));
     } else if (element instanceof SecretTreeItem) {
-      try {
-        const secretService = SecretManagerService.getInstance();
-        const versions = await secretService.listSecretVersions(element.connectionId, element.secret.id);
-        if (versions.length === 0) {
-          return storeAndReturn([
-            new InfoMessageItem("No versions available", "info", "infoMessage", {
-              command: "ketrik-firestore-studio.addSecretVersion",
-              title: "Add Version",
-              arguments: [element],
-            }),
-          ]);
-        }
-        const versionItems = versions.map((v) => new SecretVersionTreeItem(element.connectionId, v));
-        return storeAndReturn(versionItems);
-      } catch (err: any) {
-        const errMsg = err?.message || String(err);
-        vscode.window.showErrorMessage(`Failed to load versions for secret '${element.secret.id}': ${errMsg}`);
-        return storeAndReturn([
-          new InfoMessageItem(`Error loading versions: ${errMsg.slice(0, 80)}`, "warning", "secretError"),
-        ]);
-      }
+      return storeAndReturn(await loadSecretVersionsBranch(element));
     } else if (element instanceof StorageBucketTreeItem) {
-      try {
-        const storageService = StorageService.getInstance();
-        const { folders, files } = await storageService.listFilesAndFolders(element.connectionId, element.bucketName, "");
-        const folderItems = folders.map((f) => new StorageFolderTreeItem(element.connectionId, element.bucketName, f));
-        const fileItems = files.map((f) => new StorageFileTreeItem(element.connectionId, element.bucketName, f));
-        return storeAndReturn([...folderItems, ...fileItems]);
-      } catch (err: any) {
-        vscode.window.showErrorMessage(`Failed to load bucket contents: ${err.message}`);
-        return [];
-      }
+      return storeAndReturn(
+        await loadStorageFolderChildren(element.connectionId, element.bucketName, "", "bucket")
+      );
     } else if (element instanceof StorageFolderTreeItem) {
-      try {
-        const storageService = StorageService.getInstance();
-        const { folders, files } = await storageService.listFilesAndFolders(
-          element.connectionId,
-          element.bucketName,
-          element.prefix
-        );
-        const folderItems = folders.map((f) => new StorageFolderTreeItem(element.connectionId, element.bucketName, f));
-        const fileItems = files.map((f) => new StorageFileTreeItem(element.connectionId, element.bucketName, f));
-        return storeAndReturn([...folderItems, ...fileItems]);
-      } catch (err: any) {
-        vscode.window.showErrorMessage(`Failed to load folder contents: ${err.message}`);
-        return [];
-      }
+      return storeAndReturn(
+        await loadStorageFolderChildren(element.connectionId, element.bucketName, element.prefix, "folder")
+      );
     } else if (element instanceof AuthUsersBranchItem) {
-      try {
-        const authService = AuthService.getInstance();
-        const pageSize = 25;
-        const state = this._authUsersPaging.get(element.connectionId);
-
-        if (!state) {
-          // Initial batch fetch
-          const profileCollection = authService.getProfileCollection(element.connectionId);
-          const { users, pageToken } = await authService.listUsers(element.connectionId, pageSize);
-          const uids = users.map((u) => u.uid);
-          const existingProfiles = await authService.checkProfilesExist(
-            element.connectionId,
-            uids,
-            profileCollection
-          );
-          const userItems = users.map(
-            (u) => new AuthUserItem(u, element.connectionId, existingProfiles.has(u.uid), profileCollection)
-          );
-
-          this._authUsersPaging.set(element.connectionId, {
-            items: userItems,
-            nextPageToken: pageToken,
-          });
-
-          const result: Item[] = [...userItems];
-          if (pageToken) {
-            result.push(new ShowMoreAuthUsersItem(element.connectionId, pageToken, pageSize));
-          }
-          return storeAndReturn(result);
-        } else {
-          // Return accumulated items + show more if token exists
-          const result: Item[] = [...state.items];
-          if (state.nextPageToken) {
-            result.push(new ShowMoreAuthUsersItem(element.connectionId, state.nextPageToken, pageSize));
-          }
-          return storeAndReturn(result);
-        }
-      } catch (err: any) {
-        vscode.window.showErrorMessage(
-          `Failed to load Firebase Auth users: ${err.message}`
-        );
-        return [];
-      }
+      return storeAndReturn(await loadAuthUsersBranch(element, this._authUsersPaging));
     } else if (element instanceof DocumentItem) {
 
       try {

@@ -2,7 +2,8 @@ import * as vscode from "vscode";
 import { scheme } from "../constants";
 import { ConnectionManager } from "../connections/ConnectionManager";
 import { getDocumentSizeInfo, DocumentSizeInfo } from "../utils/documentSizeUtils";
-
+import { CloudFunctionsService } from "../functions/CloudFunctionsService";
+import { CloudFunctionMetadata } from "../functions/types";
 import { SnapshotSyncService } from "../services/SnapshotSyncService";
 
 /**
@@ -44,6 +45,13 @@ export class DocumentSizeStatusBarController implements vscode.Disposable {
     this._disposables.push(
       vscode.workspace.onDidCloseTextDocument((doc) => {
         this._sizeCache.delete(doc.uri.toString());
+      })
+    );
+
+    // Refresh trigger count on active tab when Cloud Functions finish background discovery
+    this._disposables.push(
+      CloudFunctionsService.getInstance().onDidChangeFunctions(() => {
+        this._updateStatusBar(vscode.window.activeTextEditor);
       })
     );
 
@@ -101,11 +109,20 @@ export class DocumentSizeStatusBarController implements vscode.Disposable {
     const uriKey = doc.uri.toString();
     const binding = doc.uri.scheme === "file" ? SnapshotSyncService.getInstance().getBinding(doc.uri) : undefined;
     const docPath = binding ? binding.docPath : doc.uri.path.replace(/^\//, "").replace(/\.json$/, "");
+    const connectionId =
+      doc.uri.scheme === scheme
+        ? doc.uri.authority
+        : binding
+          ? binding.connectionId
+          : undefined;
+    const matchedTriggers = connectionId
+      ? CloudFunctionsService.getInstance().getCachedTriggersForDocument(connectionId, docPath)
+      : [];
 
     // Fast-path: Reuse cached size if document version has not changed
     const cached = this._sizeCache.get(uriKey);
     if (cached && cached.version === doc.version) {
-      this._renderStatusBar(cached.sizeInfo, docPath);
+      this._renderStatusBar(cached.sizeInfo, docPath, matchedTriggers);
       return;
     }
 
@@ -130,24 +147,29 @@ export class DocumentSizeStatusBarController implements vscode.Disposable {
       }
       this._sizeCache.set(uriKey, { version: doc.version, sizeInfo });
 
-      this._renderStatusBar(sizeInfo, docPath);
+      this._renderStatusBar(sizeInfo, docPath, matchedTriggers);
     } catch {
       this._statusBarItem.hide();
     }
   }
 
-  private _renderStatusBar(sizeInfo: DocumentSizeInfo, docPath: string): void {
+  private _renderStatusBar(
+    sizeInfo: DocumentSizeInfo,
+    docPath: string,
+    matchedTriggers: CloudFunctionMetadata[] = []
+  ): void {
     const percent = sizeInfo.percentageOfLimit;
     const formatted = sizeInfo.formatted;
+    const triggerSuffix = matchedTriggers.length > 0 ? ` • ⚡ ${matchedTriggers.length}` : "";
 
     if (sizeInfo.isCritical) {
-      this._statusBarItem.text = `$(warning) Firestore Doc: ${formatted} (${percent}%)`;
+      this._statusBarItem.text = `$(warning) Firestore Doc: ${formatted} (${percent}%)${triggerSuffix}`;
       this._statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
     } else if (sizeInfo.isWarning) {
-      this._statusBarItem.text = `$(alert) Firestore Doc: ${formatted} (${percent}%)`;
+      this._statusBarItem.text = `$(alert) Firestore Doc: ${formatted} (${percent}%)${triggerSuffix}`;
       this._statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
     } else {
-      this._statusBarItem.text = `$(database) Firestore Doc: ${formatted}`;
+      this._statusBarItem.text = `$(database) Firestore Doc: ${formatted}${triggerSuffix}`;
       this._statusBarItem.backgroundColor = undefined;
     }
 
@@ -162,6 +184,14 @@ export class DocumentSizeStatusBarController implements vscode.Disposable {
       md.appendMarkdown(`- **Large String Fields (>1.5 KB):** \`${sizeInfo.largeIndexedStrings}\` *(consider exempting from single-field indexing)*\n`);
     }
     md.appendMarkdown(`- **Document Path:** \`${docPath}\`\n\n`);
+
+    if (matchedTriggers.length > 0) {
+      md.appendMarkdown(`### ⚡ Attached Cloud Functions (${matchedTriggers.length})\n`);
+      for (const fn of matchedTriggers) {
+        md.appendMarkdown(`- \`${fn.shortName}\` (${fn.environment === "GEN_1" ? "v1" : "v2"}) — **${fn.firestoreTrigger?.operation || "WRITE"}** on \`${fn.firestoreTrigger?.documentPattern}\`\n`);
+      }
+      md.appendMarkdown(`\n*Run **Watch Firestore Triggers** from the editor toolbar to stream live execution logs on save.*\n\n`);
+    }
 
     if (sizeInfo.isCritical) {
       md.appendMarkdown(`> ⚠️ **CRITICAL**: Document is very close to or exceeds Firestore's 1MB size or 40,000 index-entry limit. Writes may fail.\n`);

@@ -783,11 +783,17 @@ export function registerSecretCommands(
     ),
     vscode.commands.registerCommand(
       "ketrik-firestore-studio.openSecretsAsTable",
-      async (item?: SecretManagerBranchItem) => {
-        if (!item || !(item instanceof SecretManagerBranchItem)) {
+      async (item?: SecretManagerBranchItem | { connectionId?: string } | string) => {
+        const connectionId =
+          typeof item === "string"
+            ? item
+            : item && typeof item === "object" && "connectionId" in item
+              ? item.connectionId
+              : undefined;
+        if (!connectionId) {
           return;
         }
-        await openSecretsAsTable(item.connectionId, explorerDataProvider);
+        await openSecretsAsTable(connectionId, explorerDataProvider);
       }
     )
   );

@@ -2,6 +2,32 @@
 
 All notable changes to the "Ketrik Firestore Studio" extension will be documented in this file.
 
+## [1.24.0] - 2026-11-30
+
+### Added
+- **Cloud Functions (2nd Gen / `v2`) Explorer & Interactive Table (`openFunctionsAsTable`)**:
+  * Dedicated **⚡ Cloud Functions (v2)** branch under each connection discovering deployed `GEN_2` (and `[Legacy v1]`) functions across all regions via Cloud Functions v2 API, as well as Local Emulator functions (`:5001` / `:4400` Functions & Hub discovery).
+  * Interactive tabbed/filterable Functions Table showing trigger type badges (`Firestore`, `HTTPS`, `Callable`, `Schedule`, `Pub/Sub`, `Storage`, `Auth`), regions, runtime & Cloud Run compute specs (memory, vCPU, concurrency, min/max instances, timeout), 24h Cloud Monitoring request counts & error rates, and workspace sync status (`Synced`, `Cloud Only`, `Local Only`).
+  * **Workspace Source Code Scanner & Jump**: Automatically scans `functions/` TypeScript & JavaScript exports (respecting multi-codebase `firebase.json`) to map local handlers to deployed functions with 1-click **Open Source Handler**.
+  * **Secret Manager & Environment Inspection**: Surfaces Cloud Function Secret Manager environment bindings with 1-click **Inspect Secret in Studio Secret Manager** navigation.
+- **Eventarc Firestore Trigger Correlation & Safety Shields**:
+  * Matches Eventarc Firestore triggers (`created`, `updated`, `deleted`, `written`, and `withAuthContext`) against exact named `databaseId` and wildcard document patterns (`{id}`, `{col=**}`).
+  * Displays `⚡ N Trigger(s)` badges directly on Explorer collection nodes, Collection Table toolbars, and Document Size status bars.
+  * Added `ketrik-firestore-studio.warnOnProductionTriggerWrite` setting to warn before saving virtual documents on production connections when backend triggers will fire.
+- **Live Log Listener & Dual Trigger Watcher (`listenFunctionLogs`, `watchDocumentTriggers`)**:
+  * **Live Cloud Logging & Emulator Streaming**: Tails `cloud_run_revision` logs (`logging.googleapis.com/v2/entries:list`) and local emulator debug logs in real time into both the **Functions Table Live Logs Drawer** (with trace/execution grouping & structured JSON payloads) and a native VS Code Output Channel (`Ketrik Firestore Studio: Function Logs`).
+  * **Watch Firestore Triggers (`watchDocumentTriggers`)**: Simultaneously tails matched Cloud Function logs and attaches an `onSnapshot` listener to the edited document so function write-backs live-reload open Studio editors.
+- **Interactive HTTP, Callable (`onCall`) & CloudEvent Runner (`invokeCloudFunction`)**:
+  * Built-in invocation drawer for testing `onRequest` HTTPS and Firebase `onCall` endpoints with JSON body, query/path suffixes, custom headers, **Firebase Auth User Impersonation** (custom/ID token minting via `pickAuthUser`), or GCP OIDC/Bearer auth.
+  * **Simulate Firestore CloudEvent**: Synthesizes CloudEvents (`google.cloud.firestore.document.v1.*`) directly against the Local Emulator Functions endpoint.
+
+### Changed & Fixed
+- **GCP Default Account (ADC) Auth Resolution for Cloud Functions, Logging & Monitoring**:
+  * Shared GCP user-first authentication (`fetchWithGcpFallback` / `GoogleAuth`) tries the user's active Google Cloud / Application Default Credentials (`gcloud auth application-default login`) **first**—matching `SecretManagerService`—with automatic `x-goog-user-project` quota handling and transparent fallback to the connection's Service Account only when ADC is absent or unauthorized.
+  * Eliminates `HTTP 403` errors caused by Firebase Admin service accounts (`firebase-adminsdk-fbsvc@...`) lacking `roles/cloudfunctions.viewer` or `roles/logging.viewer` when the developer's default `gcloud` account already has project access.
+- **Database Configuration Summary Card**: Added a live Cloud Functions (`v2` / Eventarc trigger) summary card to Database Configuration (`openDatabaseConfiguration`).
+- **Modular Architecture Cleanup**: Split Explorer tree items into dedicated modules under `src/explorer/items/` and extracted service branch rendering into `src/explorer/explorerServiceBranches.ts`; organized Cloud Functions discovery, log parsing, trigger matching, metrics, invocation, and workspace scanning under `src/functions/`.
+
 ## [1.23.0] - 2026-11-24
 
 ### Added

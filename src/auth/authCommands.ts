@@ -1063,7 +1063,7 @@ export async function deleteAuthUserCommand(
 /**
  * Helper to display a paginated QuickPick list of Auth users with direct Email/UID server lookup.
  */
-async function pickAuthUser(
+export async function pickAuthUser(
   connectionId: string
 ): Promise<import("firebase-admin/auth").UserRecord | undefined> {
   const authService = AuthService.getInstance();
