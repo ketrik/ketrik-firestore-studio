@@ -129,6 +129,10 @@ export function parseCloudLogEntry(
       : "DEFAULT"
   ) as FunctionLogSeverity;
 
+  const isSystemLog = Boolean(
+    raw.httpRequest && typeof raw.textPayload !== "string" && !raw.jsonPayload
+  );
+
   return {
     insertId: raw.insertId || `${raw.timestamp}-${Math.random().toString(36).slice(2, 8)}`,
     timestamp: raw.timestamp || new Date().toISOString(),
@@ -140,6 +144,7 @@ export function parseCloudLogEntry(
     traceId,
     latencyMs,
     isColdStart,
+    isSystemLog,
     message,
     jsonPayload,
     httpStatus: raw.httpRequest?.status,

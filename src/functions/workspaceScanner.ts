@@ -181,6 +181,7 @@ export async function scanWorkspaceFunctions(): Promise<{
         let triggerHint: FunctionTriggerKind | undefined;
         let operationHint: FirestoreTriggerOperation | undefined;
         let documentPatternHint: string | undefined;
+        let scheduleHint: string | undefined;
 
         const fsMatch = snippet.match(
           /\b(onDocument(?:Written|Created|Updated|Deleted)(?:WithAuthContext)?|on_document_(?:written|created|updated|deleted))\s*\(\s*(?:\{[^}]*document\s*:\s*)?["'`]([^"'`]+)["'`]/
@@ -202,6 +203,12 @@ export async function scanWorkspaceFunctions(): Promise<{
           triggerHint = "https";
         } else if (/\bonSchedule\s*\(/.test(snippet) || /\bon_schedule\b/.test(snippet)) {
           triggerHint = "schedule";
+          const schedMatch = snippet.match(
+            /\b(?:onSchedule|on_schedule)\s*\(\s*(?:\{[^}]*schedule\s*:\s*)?["'`]([^"'`]+)["'`]/
+          );
+          if (schedMatch?.[1]) {
+            scheduleHint = schedMatch[1];
+          }
         } else if (/\bonMessagePublished\s*\(/.test(snippet)) {
           triggerHint = "pubsub";
         } else if (/\bonObject(?:Finalized|Deleted|Archived|MetadataUpdated)\s*\(/.test(snippet)) {
@@ -210,7 +217,13 @@ export async function scanWorkspaceFunctions(): Promise<{
           triggerHint = "auth";
         }
 
-        if (triggerHint || tsMatch || cjsMatch) {
+        const isKnownFunctionBuilder =
+          Boolean(triggerHint) ||
+          /\b(?:functions\.(?:https|firestore|pubsub|storage|auth|database|analytics|remoteConfig|tasks)|onDocument|onCall|onRequest|onSchedule|onMessagePublished|onObject|beforeUser|onTaskDispatched|onCustomEventPublished|onValue|https_fn\.|firestore_fn\.|scheduler_fn\.|pubsub_fn\.)\b/.test(
+            snippet
+          );
+
+        if (isKnownFunctionBuilder) {
           seen.add(name);
           symbols.push({
             filePath,
@@ -219,6 +232,7 @@ export async function scanWorkspaceFunctions(): Promise<{
             triggerHint,
             documentPatternHint,
             operationHint,
+            scheduleHint,
           });
         }
       }
@@ -273,7 +287,9 @@ export function workspaceSymbolToMetadata(
         : kind === "https"
           ? "HTTPS Request (onRequest)"
           : kind === "schedule"
-            ? "Scheduled Trigger"
+            ? sym.scheduleHint
+              ? `Schedule: ${sym.scheduleHint}`
+              : "Scheduled Trigger"
             : "Workspace Function",
     firestoreTrigger,
     sourceLocation: sym,

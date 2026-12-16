@@ -4,6 +4,7 @@ import { discoverEmulatorFunctions } from "./emulatorFunctionsDiscovery";
 import { invokeCloudFunctionRequest } from "./functionInvoker";
 import { fetchFunctionMetrics24h } from "./functionMetrics";
 import { clearGcpAuthCache, fetchWithGcpFallback, getAuthHeadersWithGcpFallback } from "./gcpAuth";
+import { fetchSchedulerInfoForFunctions, triggerSchedulerJob } from "./scheduleEnricher";
 import {
   filterTriggersForCollection,
   filterTriggersForDocument,
@@ -12,7 +13,8 @@ import {
 } from "./triggerMatcher";
 import {
   CloudFunctionMetadata,
-  FunctionMetrics24h,
+  CloudSchedulerInfo,
+  FunctionMetricsResult,
   FunctionsDiscoveryResult,
   FunctionSourceLocation,
   InvokeFunctionOptions,
@@ -34,7 +36,8 @@ export class CloudFunctionsService implements vscode.Disposable {
 
   private _cache = new Map<string, { timestamp: number; result: FunctionsDiscoveryResult }>();
   private _inFlight = new Map<string, Promise<FunctionsDiscoveryResult>>();
-  private _metricsCache = new Map<string, { timestamp: number; data: Map<string, FunctionMetrics24h> }>();
+  private _metricsCache = new Map<string, { timestamp: number; result: FunctionMetricsResult }>();
+  private _scheduleCache = new Map<string, { timestamp: number; data: Map<string, CloudSchedulerInfo> }>();
   private _silentWarmed = new Set<string>();
 
   private _onDidChangeFunctions = new vscode.EventEmitter<string | undefined>();
@@ -46,6 +49,7 @@ export class CloudFunctionsService implements vscode.Disposable {
     this._connectionListener = ConnectionManager.getInstance().onDidChangeConnections(() => {
       this._cache.clear();
       this._metricsCache.clear();
+      this._scheduleCache.clear();
       this._silentWarmed.clear();
       clearGcpAuthCache();
       this._onDidChangeFunctions.fire(undefined);
@@ -65,6 +69,7 @@ export class CloudFunctionsService implements vscode.Disposable {
     this._cache.clear();
     this._inFlight.clear();
     this._metricsCache.clear();
+    this._scheduleCache.clear();
     this._silentWarmed.clear();
     clearGcpAuthCache();
   }
@@ -73,6 +78,7 @@ export class CloudFunctionsService implements vscode.Disposable {
     if (connectionId) {
       this._cache.delete(connectionId);
       this._metricsCache.delete(connectionId);
+      this._scheduleCache.delete(connectionId);
       this._silentWarmed.delete(connectionId);
       const pid = ConnectionManager.getInstance().getEffectiveProjectId(
         ConnectionManager.getInstance().getConnection(connectionId)
@@ -83,6 +89,7 @@ export class CloudFunctionsService implements vscode.Disposable {
     } else {
       this._cache.clear();
       this._metricsCache.clear();
+      this._scheduleCache.clear();
       this._silentWarmed.clear();
       clearGcpAuthCache();
     }
@@ -355,11 +362,50 @@ export class CloudFunctionsService implements vscode.Disposable {
   }
 
   public async getFunctionMetrics24h(
-    connectionId: string
-  ): Promise<Map<string, FunctionMetrics24h>> {
-    const cached = this._metricsCache.get(connectionId);
-    if (cached && Date.now() - cached.timestamp < 60_000) {
-      return cached.data;
+    connectionId: string,
+    bypassCache = false
+  ): Promise<FunctionMetricsResult> {
+    if (!bypassCache) {
+      const cached = this._metricsCache.get(connectionId);
+      if (cached && Date.now() - cached.timestamp < 60_000) {
+        return cached.result;
+      }
+    }
+
+    const connMgr = ConnectionManager.getInstance();
+    const conn = connMgr.getConnection(connectionId);
+    if (!conn || conn.isLocalJson || conn.isEmulator) {
+      return { metrics: new Map(), status: "ok" };
+    }
+
+    const projectId = connMgr.getEffectiveProjectId(conn);
+    if (!projectId) {
+      return { metrics: new Map(), status: "ok" };
+    }
+
+    const discovered = this._cache.get(connectionId)?.result;
+    const includeGen1 = Boolean(discovered?.functions.some((f) => f.environment === "GEN_1"));
+
+    const result = await fetchFunctionMetrics24h(connectionId, projectId, includeGen1);
+    if (result.status === "ok") {
+      this._setBoundedCache(this._metricsCache, connectionId, {
+        timestamp: Date.now(),
+        result,
+      });
+    }
+    return result;
+  }
+
+  public async getScheduleInfo(
+    connectionId: string,
+    functions: CloudFunctionMetadata[],
+    bypassCache = false
+  ): Promise<Map<string, CloudSchedulerInfo>> {
+    if (!bypassCache) {
+      const cached = this._scheduleCache.get(connectionId);
+      if (cached && Date.now() - cached.timestamp < 60_000) {
+        return cached.data;
+      }
     }
 
     const connMgr = ConnectionManager.getInstance();
@@ -373,12 +419,147 @@ export class CloudFunctionsService implements vscode.Disposable {
       return new Map();
     }
 
-    const result = await fetchFunctionMetrics24h(connectionId, projectId);
-    this._setBoundedCache(this._metricsCache, connectionId, {
+    const data = await fetchSchedulerInfoForFunctions(connectionId, projectId, functions);
+    this._setBoundedCache(this._scheduleCache, connectionId, {
       timestamp: Date.now(),
-      data: result,
+      data,
     });
-    return result;
+    return data;
+  }
+
+  public async runScheduledJob(
+    connectionId: string,
+    jobName: string
+  ): Promise<{ ok: boolean; status: number; statusText: string; bodyText: string }> {
+    const connMgr = ConnectionManager.getInstance();
+    const conn = connMgr.getConnection(connectionId);
+    const projectId = connMgr.getEffectiveProjectId(conn);
+    if (!projectId) {
+      throw new Error("Project ID could not be resolved for this connection.");
+    }
+    return triggerSchedulerJob(connectionId, projectId, jobName);
+  }
+
+  /**
+   * Patch `serviceConfig.environmentVariables` on a deployed Cloud Function (v2),
+   * polling the Long-Running Operation until the new Cloud Run revision rolls out.
+   */
+  public async updateFunctionEnvVars(
+    connectionId: string,
+    functionName: string,
+    updates: Record<string, string | null>
+  ): Promise<CloudFunctionMetadata> {
+    const connMgr = ConnectionManager.getInstance();
+    const conn = connMgr.getConnection(connectionId);
+    if (!conn || conn.isLocalJson || conn.isEmulator) {
+      throw new Error("Environment variable patching is only supported for deployed Cloud Functions.");
+    }
+    const projectId = connMgr.getEffectiveProjectId(conn);
+    if (!projectId) {
+      throw new Error("Project ID could not be resolved for this connection.");
+    }
+
+    const reservedKeys = new Set([
+      "FIREBASE_CONFIG",
+      "GCLOUD_PROJECT",
+      "EVENTARC_CLOUD_EVENT_SOURCE",
+      "K_SERVICE",
+      "K_REVISION",
+      "K_CONFIGURATION",
+      "PORT",
+      "FUNCTION_TARGET",
+      "FUNCTION_SIGNATURE_TYPE",
+    ]);
+
+    for (const k of Object.keys(updates)) {
+      if (reservedKeys.has(k)) {
+        throw new Error(`Cannot modify reserved system environment variable '${k}'.`);
+      }
+    }
+
+    const cleanName = functionName.replace(/^\/+/, "");
+    const fnUrl = `https://cloudfunctions.googleapis.com/v2/${cleanName}`;
+
+    const getRes = await fetchWithGcpFallback(connectionId, projectId, fnUrl, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!getRes.res.ok) {
+      const errText = await getRes.res.text().catch(() => getRes.res.statusText);
+      throw new Error(`Failed to fetch current function config (${getRes.res.status}): ${errText.slice(0, 250)}`);
+    }
+
+    const currentRaw: any = await getRes.res.json();
+    const mergedEnv: Record<string, string> = {
+      ...(currentRaw?.serviceConfig?.environmentVariables || {}),
+    };
+
+    for (const [k, v] of Object.entries(updates)) {
+      if (v === null) {
+        delete mergedEnv[k];
+      } else {
+        mergedEnv[k] = String(v);
+      }
+    }
+
+    const patchUrl = `${fnUrl}?updateMask=serviceConfig.environmentVariables`;
+    const patchRes = await fetchWithGcpFallback(connectionId, projectId, patchUrl, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        serviceConfig: {
+          environmentVariables: mergedEnv,
+        },
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!patchRes.res.ok) {
+      const errText = await patchRes.res.text().catch(() => patchRes.res.statusText);
+      throw new Error(`Failed to update environment variables (${patchRes.res.status}): ${errText.slice(0, 300)}`);
+    }
+
+    const op: any = await patchRes.res.json();
+    if (op?.name && !op.done) {
+      const opUrl = `https://cloudfunctions.googleapis.com/v2/${String(op.name).replace(/^\/+/, "")}`;
+      const deadline = Date.now() + 60_000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const pollRes = await fetchWithGcpFallback(connectionId, projectId, opUrl, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!pollRes.res.ok) continue;
+        const pollData: any = await pollRes.res.json();
+        if (pollData?.done) {
+          if (pollData.error) {
+            throw new Error(pollData.error.message || "Cloud Functions deployment operation failed.");
+          }
+          break;
+        }
+      }
+    }
+
+    const refreshed = await fetchWithGcpFallback(connectionId, projectId, fnUrl, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(12000),
+    });
+    this.clearCache(connectionId);
+    if (refreshed.res.ok) {
+      const freshRaw: any = await refreshed.res.json();
+      return parseRawCloudFunction(freshRaw);
+    }
+
+    return parseRawCloudFunction({
+      ...currentRaw,
+      serviceConfig: {
+        ...(currentRaw?.serviceConfig || {}),
+        environmentVariables: mergedEnv,
+      },
+    });
   }
 
   public async invokeFunction(

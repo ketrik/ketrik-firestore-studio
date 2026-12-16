@@ -2,6 +2,29 @@
 
 All notable changes to the "Ketrik Firestore Studio" extension will be documented in this file.
 
+## [1.24.1] - 2026-12-16
+
+### Added
+- **Dual-Mode Cloud Functions Dashboard (Fleet Overview & Single-Function Focus Mode)**:
+  * Clicking **Cloud Functions (v2)** opens the Fleet Overview with pinned `Function` (left) and `Actions` (right) columns, sortable headers, live trigger counts, clickable KPI quick-filters, and a resizable docked drawer.
+  * Clicking any individual Cloud Function in the Explorer tree or table row switches to **Single-Function Focus Mode** with a dedicated header (`← All Functions`, quick function switcher), 4-card function KPI strip, and full-height tabbed workspace.
+- **Postman-Style Test & Invoke Runner Workbench**:
+  * Unified top request bar with protocol selector, color-coded HTTP method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`), inline `/path?query` suffix, `Cmd/Ctrl + Enter` execution, and `Copy cURL`.
+  * Split Request/Response panes with interactive Key-Value Headers editor, live JSON validation & `Format`, JSON syntax highlighting, `Pretty`/`Raw` response toggle, Response Headers table, and session invocation history.
+- **Live Cloud Functions Environment Variable CRUD (`updateFunctionEnvVars`)**:
+  * Add, edit, and delete non-system environment variables directly from the **Overview, Env & Secrets** property sheet via Cloud Functions v2 `PATCH` + LRO rollout polling, guarded by Read-Only / Production shields and a `.env` / CI sync reminder.
+- **Cloud Scheduler Enrichment & Manual Trigger**:
+  * Enriches scheduled functions with cron expression, timezone, scheduler state, last/next run times, and 1-click **Run Schedule Now** (`jobs.run`).
+
+### Changed & Fixed
+- **Cloud Logging `429` Quota Protection & `x-goog-user-project` Routing**:
+  * Proactively attaches `x-goog-user-project: <projectId>` on ADC requests so Cloud Logging reads bill to the user's project instead of Google's shared `764086051850` OAuth client quota, with Service Account fallback on `429`.
+  * Replaced fixed `2.5s` polling with adaptive `6s–20s` backoff, tab-visibility pause, 15-minute auto-stop, 4s request coalescing, and 1-shot `📜 Logs` fetching.
+- **Cloud Monitoring Metrics & OIDC Auth**:
+  * Added `p95` latency (`run.googleapis.com/request_latencies`), GEN_1 execution counts, diagnostic permission/API-disabled banners, and audience-scoped OIDC ID token generation (`getIdTokenClient`).
+- **Overview Property-Sheet Layout & Workspace Scanner**:
+  * Replaced repetitive overview cards with a clean left-aligned property sheet, human-readable timestamps, and live env var filtering; eliminated false-positive `Local Only` exports in `workspaceScanner.ts`.
+
 ## [1.24.0] - 2026-11-30
 
 ### Added

@@ -3,6 +3,7 @@ import { ConnectionManager } from "../connections/ConnectionManager";
 
 const MAX_AUTH_CACHE = 20;
 const authCache = new Map<string, GoogleAuth>();
+const quotaProjectMode = new Map<string, "target" | "default" | "strip">();
 
 export interface GcpFetchResult {
   res: Response;
@@ -11,14 +12,26 @@ export interface GcpFetchResult {
   clientEmail?: string;
 }
 
+function setQuotaMode(projectId: string, mode: "target" | "default" | "strip"): void {
+  quotaProjectMode.delete(projectId);
+  while (quotaProjectMode.size >= MAX_AUTH_CACHE) {
+    const oldest = quotaProjectMode.keys().next().value;
+    if (oldest === undefined) break;
+    quotaProjectMode.delete(oldest);
+  }
+  quotaProjectMode.set(projectId, mode);
+}
+
 /**
  * Clear cached GoogleAuth instances (e.g. on connection edits or dispose).
  */
 export function clearGcpAuthCache(projectId?: string): void {
   if (projectId) {
     authCache.delete(projectId);
+    quotaProjectMode.delete(projectId);
   } else {
     authCache.clear();
+    quotaProjectMode.clear();
   }
 }
 
@@ -120,9 +133,27 @@ async function tryRetryUserQuotaProject(
   projectId: string,
   res: Response
 ): Promise<Response> {
-  if (res.status !== 403) {
+  if (res.status !== 403 && res.status !== 429) {
     return res;
   }
+
+  const quotaKey = findHeaderKey(baseHeaders, "x-goog-user-project");
+  const prevQuota = quotaKey ? baseHeaders[quotaKey] : undefined;
+
+  if (res.status === 429) {
+    if (projectId && prevQuota !== projectId) {
+      const withProject = { ...baseHeaders };
+      if (quotaKey) delete withProject[quotaKey];
+      withProject["x-goog-user-project"] = projectId;
+      const retryRes = await fetch(url, { ...init, headers: withProject });
+      if (retryRes.ok) {
+        setQuotaMode(projectId, "target");
+      }
+      return retryRes;
+    }
+    return res;
+  }
+
   const errProbe = await res.clone().text().catch(() => "");
   const mentionsQuota =
     errProbe.includes("USER_PROJECT_DENIED") ||
@@ -132,31 +163,37 @@ async function tryRetryUserQuotaProject(
     return res;
   }
 
-  const quotaKey = findHeaderKey(baseHeaders, "x-goog-user-project");
-  const prevQuota = quotaKey ? baseHeaders[quotaKey] : undefined;
-
-  if (!quotaKey) {
-    const withProject = { ...baseHeaders, "x-goog-user-project": projectId };
-    return fetch(url, { ...init, headers: withProject });
+  if (projectId && prevQuota !== projectId) {
+    const withProject = { ...baseHeaders };
+    if (quotaKey) delete withProject[quotaKey];
+    withProject["x-goog-user-project"] = projectId;
+    const retryRes = await fetch(url, { ...init, headers: withProject });
+    if (retryRes.ok) {
+      setQuotaMode(projectId, "target");
+      return retryRes;
+    }
+    if (retryRes.status !== 403) {
+      return retryRes;
+    }
   }
 
-  // First retry without x-goog-user-project
-  const withoutProject = { ...baseHeaders };
-  delete withoutProject[quotaKey];
-  const retryRes = await fetch(url, { ...init, headers: withoutProject });
-  if (retryRes.ok || prevQuota === projectId) {
-    return retryRes;
+  if (quotaKey) {
+    const withoutProject = { ...baseHeaders };
+    delete withoutProject[quotaKey];
+    const stripRes = await fetch(url, { ...init, headers: withoutProject });
+    if (stripRes.ok && projectId) {
+      setQuotaMode(projectId, "strip");
+    }
+    return stripRes;
   }
 
-  // If previous quota project differed from target projectId, try with target projectId
-  const withTargetProject = { ...withoutProject, "x-goog-user-project": projectId };
-  return fetch(url, { ...init, headers: withTargetProject });
+  return res;
 }
 
 /**
  * Execute a Google Cloud REST request using the user's active Google Cloud / ADC
  * credentials FIRST (matching SecretManagerService), automatically falling back
- * to the connection's explicit Service Account only if ADC is missing or denied.
+ * to the connection's explicit Service Account only if ADC is missing, denied, or rate-limited.
  */
 export async function fetchWithGcpFallback(
   connectionId: string,
@@ -178,13 +215,25 @@ export async function fetchWithGcpFallback(
     if (authKey && userHeaders[authKey]) {
       hasUserAuth = true;
       const mergedHeaders = mergeInitHeaders(init.headers, userHeaders);
+      const existingQuotaKey = findHeaderKey(mergedHeaders, "x-goog-user-project");
+      const cachedMode = quotaProjectMode.get(projectId);
+
+      if (cachedMode === "strip" && existingQuotaKey) {
+        delete mergedHeaders[existingQuotaKey];
+      } else if (projectId && cachedMode !== "strip" && (cachedMode === "target" || !existingQuotaKey)) {
+        if (existingQuotaKey && existingQuotaKey !== "x-goog-user-project") {
+          delete mergedHeaders[existingQuotaKey];
+        }
+        mergedHeaders["x-goog-user-project"] = projectId;
+      }
+
       userRes = await fetch(url, { ...init, headers: mergedHeaders });
       userRes = await tryRetryUserQuotaProject(url, init, mergedHeaders, projectId, userRes);
 
       if (userRes.ok) {
         return { res: userRes, usedUserAuth: true, hasUserAuth: true };
       }
-      if (userRes.status !== 401 && userRes.status !== 403) {
+      if (userRes.status !== 401 && userRes.status !== 403 && userRes.status !== 429) {
         return { res: userRes, usedUserAuth: true, hasUserAuth: true };
       }
     }
@@ -221,13 +270,64 @@ export async function fetchWithGcpFallback(
 
 /**
  * Resolve Authorization header for OIDC/Bearer Cloud Function invocation,
- * preferring active GCP user/ADC credentials first with Service Account fallback.
+ * generating an audience-scoped OIDC ID token when targeting an HTTPS endpoint,
+ * with fallback to OAuth2 Bearer credentials.
  */
 export async function getAuthHeadersWithGcpFallback(
   connectionId: string,
   projectId: string,
   targetUrl?: string
 ): Promise<Record<string, string>> {
+  let targetOrigin: string | undefined;
+  if (targetUrl) {
+    try {
+      const parsed = new URL(targetUrl);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        targetOrigin = parsed.origin;
+      }
+    } catch {
+      // Invalid URL; skip ID token audience extraction
+    }
+  }
+
+  if (targetOrigin) {
+    // 1. Connection Service Account OIDC ID token (preferred when SA JSON is configured)
+    try {
+      const connMgr = ConnectionManager.getInstance();
+      const conn = connMgr.getConnection(connectionId);
+      if (conn && !conn.isLocalJson && !conn.isEmulator) {
+        const sa = await connMgr.resolveServiceAccountJson(conn);
+        if (sa && typeof sa.client_email === "string") {
+          const saAuth = new GoogleAuth({ credentials: sa });
+          const idClient = await saAuth.getIdTokenClient(targetOrigin);
+          const rawHeaders = await idClient.getRequestHeaders(targetUrl);
+          const normalized = normalizeHeaders(rawHeaders);
+          const authKey = findHeaderKey(normalized, "authorization");
+          if (authKey && normalized[authKey]) {
+            return { Authorization: normalized[authKey] };
+          }
+        }
+      }
+    } catch {
+      // Fall through to ADC ID token or OAuth2 fallback
+    }
+
+    // 2. ADC OIDC ID token (works when ADC is a service account or impersonated SA)
+    try {
+      const auth = getCachedGoogleAuth(projectId);
+      const idClient = await auth.getIdTokenClient(targetOrigin);
+      const rawHeaders = await idClient.getRequestHeaders(targetUrl);
+      const normalized = normalizeHeaders(rawHeaders);
+      const authKey = findHeaderKey(normalized, "authorization");
+      if (authKey && normalized[authKey]) {
+        return { Authorization: normalized[authKey] };
+      }
+    } catch {
+      // User ADC typically cannot mint ID tokens directly without impersonation; fall back below
+    }
+  }
+
+  // 3. Fallback: ADC or Service Account OAuth2 Bearer token
   try {
     const auth = getCachedGoogleAuth(projectId);
     const authClient = await auth.getClient();

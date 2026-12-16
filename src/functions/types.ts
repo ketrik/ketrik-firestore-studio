@@ -43,12 +43,32 @@ export interface FunctionSourceLocation {
   triggerHint?: FunctionTriggerKind;
   documentPatternHint?: string;
   operationHint?: FirestoreTriggerOperation;
+  scheduleHint?: string;
 }
 
 export interface FunctionMetrics24h {
   invocations: number;
   errors: number;
   errorRatePercent: number;
+  p95LatencyMs?: number;
+}
+
+export interface FunctionMetricsResult {
+  metrics: Map<string, FunctionMetrics24h>;
+  status: "ok" | "permission_denied" | "api_disabled" | "error";
+  errorMessage?: string;
+  gcloudCommand?: string;
+}
+
+export interface CloudSchedulerInfo {
+  jobName: string;
+  schedule: string;
+  timeZone?: string;
+  state?: string;
+  lastAttemptTime?: string;
+  scheduleTime?: string;
+  lastStatusCode?: number;
+  lastStatusMessage?: string;
 }
 
 export interface CloudFunctionMetadata {
@@ -78,6 +98,7 @@ export interface CloudFunctionMetadata {
   triggerKind: FunctionTriggerKind;
   triggerSummary: string;
   firestoreTrigger?: FirestoreTriggerInfo;
+  scheduleInfo?: CloudSchedulerInfo;
   eventTriggerRaw?: any;
   sourceLocation?: FunctionSourceLocation;
   syncStatus?: "Synced" | "Cloud Only" | "Local Only";
@@ -105,6 +126,7 @@ export interface FunctionLogEntry {
   traceId?: string;
   latencyMs?: number;
   isColdStart?: boolean;
+  isSystemLog?: boolean;
   message: string;
   jsonPayload?: any;
   httpStatus?: number;
@@ -113,6 +135,11 @@ export interface FunctionLogEntry {
 export interface PermissionErrorInfo {
   message: string;
   gcloudCommand: string;
+}
+
+export interface RateLimitErrorInfo {
+  message: string;
+  retryAfterSeconds: number;
 }
 
 export interface FunctionsDiscoveryResult {
