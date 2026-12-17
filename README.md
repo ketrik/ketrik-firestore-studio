@@ -1,7 +1,7 @@
 # Ketrik Firestore Studio
 
 [![Visual Studio Marketplace](https://img.shields.io/badge/VS%20Code-Extension-007acc?style=flat-square&logo=visual-studio-code)](https://marketplace.visualstudio.com/items?itemName=ketrik.ketrik-firestore-studio)
-[![Version](https://img.shields.io/badge/Release-v1.24.1-2ecc71?style=flat-square)](ROADMAP.md)
+[![Version](https://img.shields.io/badge/Release-v1.25.0-2ecc71?style=flat-square)](ROADMAP.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
 The definitive, enterprise-grade Visual Studio Code extension for exploring, querying, mutating, and managing **Google Cloud Firestore**, **Firebase Authentication**, **Security Rules**, and **Local Emulators** directly inside your IDE.
@@ -25,6 +25,7 @@ Unlike basic viewers that only render static JSON trees, **Ketrik Firestore Stud
 - ⚙️ **Database Configuration & Safeguards**: 1-click PITR toggles, delete protection, and optimistic/pessimistic concurrency controls.
 - 🔐 **Google Secret Manager & Field Links**: Dedicated secret tree explorer, document field secret links (`projects/.../secrets/...`), 1-click secret migration, and zero-plaintext OS Keychain credentials.
 - ⚡ **Cloud Functions (2nd Gen), Trigger Badges & Live Log Listener**: Introspect `v2` & Emulator Cloud Functions, correlate Firestore Eventarc triggers to collections/documents (`⚡` badges), tail live Cloud Run logs, watch trigger write-backs live, and test HTTP/`onCall`/CloudEvent endpoints.
+- 🚀 **Firebase App Hosting Explorer & Dashboard**: Inspect App Hosting backends, rollouts & builds (with 1-click rollback), domains/SSL status, live runtime & build logs, 24h Cloud Monitoring metrics, and live Cloud Run env/secrets synced with `apphosting*.yaml`.
 - ⚡ **Quota & Memory Protection**: Native document storage size monitoring (bytes & limit warnings), direct 1-read document ID lookups, and auto-pausing listeners.
 
 ---

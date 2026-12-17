@@ -2,6 +2,23 @@
 
 All notable changes to the "Ketrik Firestore Studio" extension will be documented in this file.
 
+## [1.25.0] - 2026-12-17
+
+### Added
+- **Firebase App Hosting Explorer & Dual-Mode Dashboard (`openAppHostingDashboard`)**:
+  * Added a dedicated **🚀 App Hosting** branch under cloud connections in the Explorer tree (with inline Dashboard, Live URL, Refresh, Log Streaming, `apphosting.yaml`, and Firebase Console actions).
+  * **Fleet Overview Mode**: Displays KPI cards (Backends, Live Rollouts, In Progress, Failed Rollouts, Workspace YAML count), searchable/region-filterable backends table, `apphosting*.yaml` detection banner, and actionable `gcloud` permission/API-enablement banners.
+  * **Single-Backend Focus Mode**: 6-tab inspection workbench (**Overview**, **Rollouts & Builds**, **Domains**, **Live Logs**, **24h Metrics**, **Env & Secrets**) with quick backend switcher and Read-Only / Environment safety badges.
+- **Rollouts, Builds & 1-Click Rollback**:
+  * Inspect rollout history, commit SHA/branch/message metadata, and Cloud Build logs (`buildLogsUri` / Cloud Logging), plus trigger 1-click rollbacks (`createRolloutForBuild`) guarded by Read-Only checks and Production type-to-confirm shields.
+- **Live Runtime Logs & 24h Cloud Monitoring Metrics**:
+  * Tail Cloud Run runtime logs (`AppHostingLogsService`) with severity/text filtering, adaptive `429` rate-limit backoff, 15-minute auto-stop, and native VS Code Output Channel streaming (`Ketrik Firestore Studio: App Hosting Logs`).
+  * Fetch 24h Cloud Monitoring telemetry (`fetchAppHostingMetrics24h`) for request counts, 5xx errors, error rate, p50/p95 latency, active instances, and an hourly SVG trend chart.
+- **Cloud Run v2 Compute Specs, Env CRUD & Workspace `apphosting*.yaml` Scanner**:
+  * Dependency-free scanner/parser (`scanWorkspaceAppHostingConfigs`) for `apphosting.yaml` and `apphosting.*.yaml` (`runConfig` and `env`), side-by-side live vs. YAML comparison, and live Cloud Run plain env var CRUD (`updateRunServiceEnvVars`) preserving all Secret Manager `secretKeyRef` bindings untouched with 1-click jump to Studio Secret Manager.
+- **Domains & SSL Inspection**:
+  * Inspect default and custom domains with host/SSL certificate status pills and 1-click external launch.
+
 ## [1.24.1] - 2026-12-16
 
 ### Added

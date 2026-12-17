@@ -37,3 +37,7 @@ export {
   CloudFunctionGroupItem,
   CloudFunctionItem,
 } from "./items/functionItems";
+export {
+  AppHostingBranchItem,
+  AppHostingBackendItem,
+} from "./items/appHostingItems";

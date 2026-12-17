@@ -30,8 +30,8 @@ timeline
         2026-11-24 : v1.23.0 Firestore Indexing Suite, Vector Indexes, Native TTL Policies & Query Explain
         2026-11-28 : v1.24.0 Cloud Functions (2nd Gen) Explorer, Trigger Listener & Runner
         2026-12-16 : v1.24.1 Cloud Functions Dashboard UX, Focus Mode, Env Editor & Quota Fixes
+        2026-12-17 : v1.25.0 Firebase App Hosting Explorer, Rollouts, Logs & Env/Secrets
     section Planned
-        Q1 2027 : v1.25.0 Firebase App Hosting Explorer, Rollouts, Logs & Env/Secrets
         Q1 2027 : v1.26.0 PII Masking, Auth Multi-Tenancy & Schema Contract Linter
         Q2 2027 : v1.27.0 Universal Cross-Collection Search & AI Queries
         Q3 2027 : v2.0.0 Security Rules Simulator, Storage Rules & Cross-Env Sync
@@ -79,7 +79,7 @@ timeline
 | **v1.23.0** | Shipped | 2026-11-24 | Firestore Indexing & TTL Explorer table (`openIndexesAsTable`), Vector indexes (`vectorConfig`), Single-Field overrides & Custom Scope Matrix, `create_composite=` auto-decoder, JSON Schema validation, Native TTL policies & GC/unindexed badges, Document 40K index-entry estimator, Query Explain (`EXPLAIN ANALYZE`) & `Order By` bookmarks |
 | **v1.24.0** | Shipped | 2026-11-28 | Cloud Functions (2nd Gen / v2) Explorer & Table, Eventarc Firestore Trigger Badges & Dual Watch Listener, Live Cloud Run Log Tailing, Workspace Source Jump, and Interactive HTTP/`onCall`/CloudEvent Runner |
 | **v1.24.1** | Shipped | 2026-12-16 | Cloud Functions Dual-Mode Dashboard (Fleet Overview & Single-Function Focus Mode), Postman-style Test Runner, Property-Sheet Overview, Live Env Var CRUD with CI/Deployment `.env` Sync Reminder, Cloud Scheduler Enrichment, and Cloud Logging `429` Quota Protection |
-| **v1.25.0** | Planned | Q1 2027 | Firebase App Hosting Explorer & Dashboard (Backends, Builds, Rollouts, Domains, Live Logs, 24h Metrics, Env & Secrets) |
+| **v1.25.0** | Shipped | 2026-12-17 | Firebase App Hosting Explorer & Dashboard (Backends, Builds, Rollouts, Domains, Live Logs, 24h Metrics, Env & Secrets) |
 | **v1.26.0** | Planned | Q1 2027 | PII Data Masking & Anonymization Engine, Identity Platform Multi-Tenancy (Auth tenant switching), Schema Contract Linter & Validator (TypeScript/Zod audit) |
 | **v1.27.0** | Planned | Q2 2027 | Universal Cross-Collection Search (`Ctrl+Alt+F`), Natural Language AI Query Builder (`vscode.lm`) |
 | **v2.0.0** | Future | Q3 2027 | Interactive Security Rules simulator & test runner, Cloud Storage security rules (`storage.rules`), cross-environment data & schema diff viewer |
@@ -451,7 +451,25 @@ timeline
 
 ---
 
-### [v1.25.0] — PII Data Masking, Auth Multi-Tenancy & Schema Contract Linter (Target: Q1 2027)
+### [v1.25.0] — Firebase App Hosting Explorer & Dashboard (Shipped: 2026-12-17)
+
+*Theme: Full-lifecycle Firebase App Hosting backend discovery, rollout & build management with 1-click rollback, custom domain & SSL inspection, live Cloud Run runtime/build logs, 24h metrics, and live env/secret configuration synced with `apphosting*.yaml`.*
+
+* **App Hosting Explorer & Dual-Mode Dashboard (`openAppHostingDashboard`)**:
+  * Dedicated **🚀 App Hosting** branch under cloud connections with Fleet Overview KPIs/table and Single-Backend Focus Mode across 6 tabs (**Overview**, **Rollouts & Builds**, **Domains**, **Live Logs**, **24h Metrics**, **Env & Secrets**).
+  * Actionable `403` IAM & `SERVICE_DISABLED` `gcloud` activation banners.
+* **Rollouts, Builds & 1-Click Rollback**:
+  * Rollout & build history with Git commit/branch metadata, inline Cloud Build log viewer, and 1-click rollback (`createRolloutForBuild`) guarded by Read-Only & Production type-to-confirm shields.
+* **Live Runtime Logs & 24h Cloud Monitoring Telemetry**:
+  * Real-time Cloud Run runtime log tailer (`AppHostingLogsService`) with `429` cooldown protection and Output Channel streaming, plus 24h requests, 5xx errors, p50/p95 latency, active instances, and SVG trend chart.
+* **Cloud Run v2 Env CRUD, Secrets & `apphosting*.yaml` Scanner**:
+  * Workspace `apphosting.yaml` / `apphosting.*.yaml` scanner (`scanWorkspaceAppHostingConfigs`), live vs. YAML comparison, plain env var CRUD (`updateRunServiceEnvVars`) preserving `secretKeyRef` bindings untouched, and 1-click Studio Secret Manager navigation.
+* **Domains & SSL Certificates**:
+  * Default & custom domain inspection with host/SSL certificate status badges and 1-click live URL opening.
+
+---
+
+### [v1.26.0] — PII Data Masking, Auth Multi-Tenancy & Schema Contract Linter (Target: Q1 2027)
 
 *Theme: GDPR/HIPAA-compliant data sanitization, Identity Platform multi-tenancy, and proactive database schema validation.*
 
@@ -466,7 +484,7 @@ timeline
 
 ---
 
-### [v1.26.0] — Universal Cross-Collection Search & AI Natural Language Queries (Target: Q2 2027)
+### [v1.27.0] — Universal Cross-Collection Search & AI Natural Language Queries (Target: Q2 2027)
 
 *Theme: Global entity resolution, multi-collection lookup, and AI-assisted query generation.*
 

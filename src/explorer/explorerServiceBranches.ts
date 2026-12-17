@@ -1,10 +1,13 @@
 import * as vscode from "vscode";
+import { AppHostingService } from "../appHosting/AppHostingService";
 import { AuthService } from "../auth/AuthService";
 import { CloudFunctionsService } from "../functions/CloudFunctionsService";
 import { IndexesService } from "../indexes/indexesService";
 import { SecretManagerService } from "../secrets/SecretManagerService";
 import { StorageService } from "../storage/storageService";
 import {
+  AppHostingBackendItem,
+  AppHostingBranchItem,
   AuthUserItem,
   AuthUsersBranchItem,
   CloudFunctionGroupItem,
@@ -137,6 +140,53 @@ export async function loadCloudFunctionsBranch(
   } catch (err: any) {
     return [
       new InfoMessageItem(`Functions error: ${(err?.message || err).slice(0, 80)}`, "warning", "infoMessage"),
+    ];
+  }
+}
+
+export async function loadAppHostingBranch(element: AppHostingBranchItem): Promise<Item[]> {
+  try {
+    const appHostingService = AppHostingService.getInstance();
+    const discovery = await appHostingService.listBackends(element.connectionId);
+
+    if (discovery.permissionError && discovery.backends.length === 0) {
+      const label =
+        discovery.permissionError.status === "api_disabled"
+          ? "App Hosting API disabled (Click to open Dashboard & enable command)"
+          : discovery.permissionError.status === "auth_required"
+            ? "Authentication required (Click to open Dashboard)"
+            : "Permission needed (Click to open App Hosting Dashboard)";
+      const icon =
+        discovery.permissionError.status === "api_disabled"
+          ? "cloud-upload"
+          : discovery.permissionError.status === "auth_required"
+            ? "key"
+            : "lock";
+      return [
+        new InfoMessageItem(label, icon, "appHostingPermission", {
+          command: "ketrik-firestore-studio.openAppHostingDashboard",
+          title: "Open App Hosting Dashboard",
+          arguments: [element],
+        }),
+      ];
+    }
+
+    if (discovery.backends.length === 0) {
+      return [
+        new InfoMessageItem("No App Hosting backends discovered", "info", "infoMessage", {
+          command: "ketrik-firestore-studio.openAppHostingDashboard",
+          title: "Open App Hosting Dashboard",
+          arguments: [element],
+        }),
+      ];
+    }
+
+    return discovery.backends.map(
+      (backend) => new AppHostingBackendItem(element.connectionId, backend)
+    );
+  } catch (err: any) {
+    return [
+      new InfoMessageItem(`App Hosting error: ${(err?.message || err).slice(0, 80)}`, "warning", "infoMessage"),
     ];
   }
 }

@@ -34,7 +34,10 @@ import {
   CloudFunctionsBranchItem,
   CloudFunctionGroupItem,
   CloudFunctionItem,
+  AppHostingBranchItem,
+  AppHostingBackendItem,
 } from "./items";
+import { AppHostingService } from "../appHosting/AppHostingService";
 import { CloudFunctionsService } from "../functions/CloudFunctionsService";
 import { AuthService } from "../auth/AuthService";
 import { IndexesService } from "../indexes/indexesService";
@@ -45,6 +48,7 @@ import { CostService } from "../cost/costService";
 import { matchesSearchTerm } from "../webview/common/tableUtils";
 import { handleMissingIndexError } from "../commands/indexCommands";
 import {
+  loadAppHostingBranch,
   loadAuthUsersBranch,
   loadCloudFunctionsBranch,
   loadCompositeIndexesBranch,
@@ -637,6 +641,12 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
         (element instanceof CloudFunctionsBranchItem ? live : undefined)
       );
     }
+    if (element instanceof AppHostingBranchItem || element instanceof AppHostingBackendItem) {
+      return (
+        this._liveNodes.get(`appHosting:${element.connectionId}`) ||
+        (element instanceof AppHostingBranchItem ? live : undefined)
+      );
+    }
     if (element instanceof StorageBucketsBranchItem) {
       return this._liveNodes.get(`storage:${element.connectionId}`) || live;
     }
@@ -833,6 +843,11 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
       element instanceof CloudFunctionItem
     ) {
       this.refreshFunctions(element.connectionId, element instanceof CloudFunctionsBranchItem ? (live as CloudFunctionsBranchItem) : undefined);
+    } else if (
+      element instanceof AppHostingBranchItem ||
+      element instanceof AppHostingBackendItem
+    ) {
+      this.refreshAppHosting(element.connectionId, element instanceof AppHostingBranchItem ? (live as AppHostingBranchItem) : undefined);
     } else if (element instanceof StorageBucketsBranchItem) {
       this._deleteCacheKey(`storage:${element.connectionId}`);
       const targetBranch = this._liveNodes.get(`storage:${element.connectionId}`) || live;
@@ -1092,6 +1107,23 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
     }
   }
 
+  /**
+   * Granularly invalidate and refresh the Firebase App Hosting branch for a connection.
+   */
+  public refreshAppHosting(connectionId: string, branchElement?: AppHostingBranchItem): void {
+    AppHostingService.getInstance().invalidate(connectionId);
+    this._deleteCacheKey(`appHosting:${connectionId}`);
+    const targetBranch =
+      branchElement ??
+      this._liveNodes.get(`appHosting:${connectionId}`) ??
+      this._treeCache.get(`conn:${connectionId}`)?.items.find(
+        (it) => it instanceof AppHostingBranchItem && it.connectionId === connectionId
+      );
+    if (targetBranch) {
+      this._onDidChangeTreeData.fire(targetBranch);
+    }
+  }
+
   public isDocumentExpanded(connectionId: string, docPath: string): boolean {
     return this._expandedDocIds.has(`doc:${connectionId}:${docPath}`);
   }
@@ -1185,12 +1217,15 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
       element instanceof AuthUsersBranchItem ||
       element instanceof CompositeIndexesBranchItem ||
       element instanceof CloudFunctionsBranchItem ||
+      element instanceof AppHostingBranchItem ||
       element instanceof CostQuotaBranchItem ||
       element instanceof StorageBucketsBranchItem ||
       element instanceof SecretManagerBranchItem
     ) {
       const conn = this._connectionManager.getConnection(element.connectionId);
       return conn ? new ConnectionTreeItem(conn) : undefined;
+    } else if (element instanceof AppHostingBackendItem) {
+      return new AppHostingBranchItem(element.connectionId);
     } else if (element instanceof CloudFunctionGroupItem) {
       return new CloudFunctionsBranchItem(element.connectionId);
     } else if (element instanceof CloudFunctionItem) {
@@ -1265,6 +1300,8 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
         ? `indexes:${element.connectionId}`
         : element instanceof CloudFunctionsBranchItem
         ? `functions:${element.connectionId}`
+        : element instanceof AppHostingBranchItem
+        ? `appHosting:${element.connectionId}`
         : element instanceof StorageBucketsBranchItem
         ? `storage:${element.connectionId}`
         : element instanceof StorageBucketTreeItem
@@ -1395,14 +1432,24 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
           }, filter, docCount);
         });
 
-        // Add Authentication, Composite Indexes, Cloud Functions (v2), Cloud Storage, Secret Manager, and Cost & Quotas nodes alongside Root Collections
+        // Add Authentication, Composite Indexes, Cloud Functions (v2), App Hosting (cloud only), Cloud Storage, Secret Manager, and Cost & Quotas nodes alongside Root Collections
         const authBranch = new AuthUsersBranchItem(element.config.id);
         const indexesBranch = new CompositeIndexesBranchItem(element.config.id);
         const functionsBranch = new CloudFunctionsBranchItem(element.config.id);
+        const appHostingBranch = element.config.isEmulator ? undefined : new AppHostingBranchItem(element.config.id);
         const storageBranch = new StorageBucketsBranchItem(element.config.id);
         const secretManagerBranch = new SecretManagerBranchItem(element.config.id);
         const costQuotaBranch = new CostQuotaBranchItem(element.config.id);
-        const items: Item[] = [authBranch, indexesBranch, functionsBranch, storageBranch, secretManagerBranch, costQuotaBranch, ...collItems];
+        const items: Item[] = [
+          authBranch,
+          indexesBranch,
+          functionsBranch,
+          ...(appHostingBranch ? [appHostingBranch] : []),
+          storageBranch,
+          secretManagerBranch,
+          costQuotaBranch,
+          ...collItems,
+        ];
         // Silently warm Cloud Functions cache so collection ⚡ trigger badges appear automatically
         void CloudFunctionsService.getInstance().ensureFunctionsLoaded(element.config.id);
         return storeAndReturn(items);
@@ -1443,6 +1490,8 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
       return storeAndReturn(
         await loadCloudFunctionsBranch(element, this._branchLoaderCallbacks())
       );
+    } else if (element instanceof AppHostingBranchItem) {
+      return storeAndReturn(await loadAppHostingBranch(element));
     } else if (element instanceof CloudFunctionGroupItem) {
       return storeAndReturn(
         element.functions.map((fn) => new CloudFunctionItem(element.connectionId, fn))
