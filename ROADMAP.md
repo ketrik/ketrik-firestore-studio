@@ -31,6 +31,7 @@ timeline
         2026-11-28 : v1.24.0 Cloud Functions (2nd Gen) Explorer, Trigger Listener & Runner
         2026-12-16 : v1.24.1 Cloud Functions Dashboard UX, Focus Mode, Env Editor & Quota Fixes
         2026-12-17 : v1.25.0 Firebase App Hosting Explorer, Rollouts, Logs & Env/Secrets
+        2026-12-21 : v1.25.1 Cloud Functions Compute/Runtime Editor, Usage Advisor & Fleet Cost Estimator
     section Planned
         Q1 2027 : v1.26.0 PII Masking, Auth Multi-Tenancy & Schema Contract Linter
         Q2 2027 : v1.27.0 Universal Cross-Collection Search & AI Queries
@@ -80,6 +81,7 @@ timeline
 | **v1.24.0** | Shipped | 2026-11-28 | Cloud Functions (2nd Gen / v2) Explorer & Table, Eventarc Firestore Trigger Badges & Dual Watch Listener, Live Cloud Run Log Tailing, Workspace Source Jump, and Interactive HTTP/`onCall`/CloudEvent Runner |
 | **v1.24.1** | Shipped | 2026-12-16 | Cloud Functions Dual-Mode Dashboard (Fleet Overview & Single-Function Focus Mode), Postman-style Test Runner, Property-Sheet Overview, Live Env Var CRUD with CI/Deployment `.env` Sync Reminder, Cloud Scheduler Enrichment, and Cloud Logging `429` Quota Protection |
 | **v1.25.0** | Shipped | 2026-12-17 | Firebase App Hosting Explorer & Dashboard (Backends, Builds, Rollouts, Domains, Live Logs, 24h Metrics, Env & Secrets) |
+| **v1.25.1** | Shipped | 2026-12-21 | Cloud Functions Live Compute, Scaling & Runtime Editor (incl. Node.js 26/24), 24h Container Usage & Right-Sizing Advisor, and Project-Wide Fleet Cost Estimator (Tier-1/2 & Shared Free Tier) |
 | **v1.26.0** | Planned | Q1 2027 | PII Data Masking & Anonymization Engine, Identity Platform Multi-Tenancy (Auth tenant switching), Schema Contract Linter & Validator (TypeScript/Zod audit) |
 | **v1.27.0** | Planned | Q2 2027 | Universal Cross-Collection Search (`Ctrl+Alt+F`), Natural Language AI Query Builder (`vscode.lm`) |
 | **v2.0.0** | Future | Q3 2027 | Interactive Security Rules simulator & test runner, Cloud Storage security rules (`storage.rules`), cross-environment data & schema diff viewer |
@@ -466,6 +468,24 @@ timeline
   * Workspace `apphosting.yaml` / `apphosting.*.yaml` scanner (`scanWorkspaceAppHostingConfigs`), live vs. YAML comparison, plain env var CRUD (`updateRunServiceEnvVars`) preserving `secretKeyRef` bindings untouched, and 1-click Studio Secret Manager navigation.
 * **Domains & SSL Certificates**:
   * Default & custom domain inspection with host/SSL certificate status badges and 1-click live URL opening.
+
+---
+
+### [v1.25.1] — Cloud Functions Compute/Runtime Editor, Usage Advisor & Fleet Cost Estimator (Shipped: 2026-12-21)
+
+*Theme: Live in-dashboard Cloud Functions compute, scaling, ingress, and runtime management backed by 24h Cloud Monitoring container telemetry, right-sizing advice, and project-wide GCP Free Tier cost estimation.*
+
+* **Live Compute, Scaling, Ingress & Runtime Editing (`updateFunctionComputeConfig`)**:
+  * Full-width **Compute, Scaling & Runtime** panel in Function Overview with inline **✎ Edit** for Memory (`128Mi`–`32Gi`), CPU (`0.083`–`8 vCPU` / Auto on Gen 2), Timeout (`1–3600s` / `540s` Gen 1), Concurrency (`1–1000` Gen 2), Min/Max Instances, Ingress Settings, and Runtime (including `nodejs26` and `nodejs24`) with automatic Cloud Build warning and extended 300s LRO rollout polling.
+  * Guarded by Read-Only mode blocking, Production modal confirmation shields, and `setGlobalOptions` / `package.json` sync reminders.
+* **24h Container Usage & Smart Right-Sizing Recommendations (`fetchFunctionResourceUsage24h`)**:
+  * On-demand 60s-cached Cloud Monitoring metrics for Gen 2 functions: Memory p95 %, CPU p95 %, and Peak Active Instances.
+  * Actionable right-sizing recommendations (over-provisioned memory downsize + savings, OOM risk, CPU saturation, expensive low-traffic warm min-instances, timeout risk) with 1-click **Apply**.
+* **Project-Wide Fleet Cost Estimator (Tier-1/Tier-2 & Shared Free Tier)**:
+  * Clickable **Est. Monthly Cost** Fleet KPI card aggregating invocations, GiB-seconds, and vCPU-seconds across all deployed functions with shared GCP Free Tier (`2M` invocations, `360K` GiB-s, `180K` vCPU-s) applied once at project level and automatic Tier-1 vs. Tier-2 regional pricing.
+  * Sortable **Est. Cost** column in the Fleet table showing each function's gross share, `T2` badge, idle warm-instance cost callout, and hover breakdown tooltip, plus live marginal project-bill delta preview inside the Compute editor.
+* **UI Cleanup**:
+  * Removed the redundant Focus-mode Compute & Runtime KPI card in favor of the inline full-width **Compute, Scaling & Runtime** card.
 
 ---
 

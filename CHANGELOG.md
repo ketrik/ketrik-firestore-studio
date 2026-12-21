@@ -2,6 +2,24 @@
 
 All notable changes to the "Ketrik Firestore Studio" extension will be documented in this file.
 
+## [1.25.1] - 2026-12-21
+
+### Added
+- **Live Cloud Functions Compute, Scaling, Ingress & Runtime Editing (`updateFunctionComputeConfig`)**:
+  * Full-width **Compute, Scaling & Runtime** panel in Function Overview with inline **✎ Edit** for Memory (`128Mi`–`32Gi`), CPU (`0.083`–`8 vCPU` / Auto on Gen 2), Timeout (`1–3600s` / `540s` Gen 1), Concurrency (`1–1000` Gen 2), Min/Max Instances, Ingress Settings, and Runtime (`nodejs26`, `nodejs24`, `nodejs22`, `nodejs20`, `nodejs18`, Python/Go/Java) with automatic Cloud Build warning and extended 300s LRO rollout polling.
+  * Guarded by Read-Only mode blocking, Production modal confirmation shields, and `setGlobalOptions` / `package.json` sync reminders.
+- **24h Container Usage & Smart Right-Sizing Recommendations (`fetchFunctionResourceUsage24h`)**:
+  * On-demand 60s-cached Cloud Monitoring telemetry for Gen 2 functions: Memory p95 %, CPU p95 %, and Peak Active Instances.
+  * Actionable right-sizing recommendations (over-provisioned memory downsize + savings, OOM risk, CPU saturation, expensive low-traffic warm min-instances, timeout risk) with 1-click **Apply**.
+- **Project-Wide Fleet Cost Estimator (Tier-1/Tier-2 & Shared GCP Free Tier)**:
+  * Added clickable **Est. Monthly Cost** Fleet KPI card aggregating monthly invocations, GiB-seconds, and vCPU-seconds across all deployed functions with shared GCP Free Tier (`2M` invocations, `360K` GiB-s, `180K` vCPU-s) applied once at project level and automatic Tier-1 vs. Tier-2 regional pricing.
+  * Added sortable **Est. Cost** column to the Functions Fleet table showing each function's gross share, `T2` badge, idle warm-instance cost callout, and full breakdown tooltip.
+  * Live **Est. Monthly Cost** preview inside the Compute editor displaying both function gross delta and marginal project bill impact after the shared free tier.
+
+### Changed
+- **Cloud Functions Focus Mode UI Cleanup**:
+  * Removed the redundant Focus-mode Compute & Runtime KPI card in favor of the inline full-width **Compute, Scaling & Runtime** card.
+
 ## [1.25.0] - 2026-12-17
 
 ### Added

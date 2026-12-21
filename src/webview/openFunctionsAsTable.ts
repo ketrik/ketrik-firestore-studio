@@ -637,6 +637,123 @@ export async function openFunctionsAsTable(
       return;
     }
 
+    if (message.command === "fetchResourceUsage" && message.fnName) {
+      const fn = currentDiscovery.functions.find((f) => f.shortName === message.fnName);
+      if (!fn) return;
+      try {
+        const usage = await fnService.getFunctionResourceUsage24h(connectionId, fn);
+        if (!isDisposed) {
+          panel.webview.postMessage({
+            type: "resourceUsageLoaded",
+            fnName: fn.shortName,
+            usage: usage || null,
+          });
+        }
+      } catch {
+        if (!isDisposed) {
+          panel.webview.postMessage({
+            type: "resourceUsageLoaded",
+            fnName: fn.shortName,
+            usage: null,
+          });
+        }
+      }
+      return;
+    }
+
+    if (message.command === "updateComputeConfig" && message.fnName && message.updates) {
+      const fn = currentDiscovery.functions.find((f) => f.shortName === message.fnName);
+      if (!fn) return;
+
+      const liveConn = connMgr.getConnection(connectionId);
+      if (liveConn?.readOnly) {
+        const errMsg = `Connection '${liveConn.name}' is Read-Only. Disable Read-Only mode to modify compute & runtime settings.`;
+        vscode.window.showErrorMessage(errMsg);
+        if (!isDisposed) {
+          panel.webview.postMessage({ type: "computeConfigError", fnName: fn.shortName, error: errMsg });
+        }
+        return;
+      }
+
+      const isRuntimeChange = Boolean(
+        message.updates.runtime && message.updates.runtime !== fn.runtime
+      );
+
+      if (liveConn?.environment === "production") {
+        const prodDetail = isRuntimeChange
+          ? `This includes a RUNTIME change (${fn.runtime || "?"} → ${message.updates.runtime}), which triggers a full Cloud Build (1–3 min). Remember to update engines.node / runtime in your source config too.`
+          : `This rolls out a new Cloud Run revision immediately (no rebuild). Remember to also update your function source (setGlobalOptions / trigger options) so the next deploy does not overwrite this change.`;
+        const confirm = await vscode.window.showWarningMessage(
+          `Update compute & runtime on PRODUCTION function '${fn.shortName}'?\n\n${prodDetail}`,
+          { modal: true },
+          "Update Compute Config"
+        );
+        if (confirm !== "Update Compute Config") {
+          if (!isDisposed) {
+            panel.webview.postMessage({
+              type: "computeConfigError",
+              fnName: fn.shortName,
+              error: "Update cancelled by user.",
+            });
+          }
+          return;
+        }
+      }
+
+      try {
+        const progressTitle = isRuntimeChange
+          ? `Rebuilding & rolling out '${fn.shortName}' with runtime '${message.updates.runtime}' (1–3 min)...`
+          : `Updating compute & scaling for '${fn.shortName}' (rolling out Cloud Run revision)...`;
+        const updated = await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: progressTitle,
+            cancellable: false,
+          },
+          () => fnService.updateFunctionComputeConfig(connectionId, fn.name, message.updates)
+        );
+        fn.runtime = updated.runtime;
+        fn.availableMemory = updated.availableMemory;
+        fn.availableCpu = updated.availableCpu;
+        fn.timeoutSeconds = updated.timeoutSeconds;
+        fn.minInstanceCount = updated.minInstanceCount;
+        fn.maxInstanceCount = updated.maxInstanceCount;
+        fn.maxInstanceRequestConcurrency = updated.maxInstanceRequestConcurrency;
+        fn.ingressSettings = updated.ingressSettings;
+        fn.updateTime = updated.updateTime;
+
+        if (!isDisposed) {
+          panel.webview.postMessage({
+            type: "computeConfigUpdated",
+            fnName: fn.shortName,
+            updated: {
+              runtime: updated.runtime,
+              availableMemory: updated.availableMemory,
+              availableCpu: updated.availableCpu,
+              timeoutSeconds: updated.timeoutSeconds,
+              minInstanceCount: updated.minInstanceCount,
+              maxInstanceCount: updated.maxInstanceCount,
+              maxInstanceRequestConcurrency: updated.maxInstanceRequestConcurrency,
+              ingressSettings: updated.ingressSettings,
+              updateTime: updated.updateTime,
+            },
+          });
+        }
+        vscode.window.showInformationMessage(
+          isRuntimeChange
+            ? `Updated runtime & compute for '${fn.shortName}'. Reminder: update engines.node / runtime and setGlobalOptions in source so the next deploy keeps these changes.`
+            : `Updated compute & scaling for '${fn.shortName}'. Reminder: update your function source (setGlobalOptions / trigger options) so the next deploy keeps these changes.`
+        );
+      } catch (err: any) {
+        const errMsg = err?.message || String(err);
+        vscode.window.showErrorMessage(`Failed to update compute & runtime: ${errMsg}`);
+        if (!isDisposed) {
+          panel.webview.postMessage({ type: "computeConfigError", fnName: fn.shortName, error: errMsg });
+        }
+      }
+      return;
+    }
+
     if (message.command === "invokeFunction" && message.fnName) {
       const fn = [...currentDiscovery.functions, ...currentDiscovery.localOnlyFunctions].find(
         (f) => f.shortName === message.fnName

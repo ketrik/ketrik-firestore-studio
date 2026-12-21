@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { ConnectionManager } from "../connections/ConnectionManager";
 import { discoverEmulatorFunctions } from "./emulatorFunctionsDiscovery";
 import { invokeCloudFunctionRequest } from "./functionInvoker";
-import { fetchFunctionMetrics24h } from "./functionMetrics";
+import { fetchFunctionMetrics24h, fetchFunctionResourceUsage24h } from "./functionMetrics";
 import { clearGcpAuthCache, fetchWithGcpFallback, getAuthHeadersWithGcpFallback } from "./gcpAuth";
 import { fetchSchedulerInfoForFunctions, triggerSchedulerJob } from "./scheduleEnricher";
 import {
@@ -12,9 +12,12 @@ import {
   parseRawCloudFunction,
 } from "./triggerMatcher";
 import {
+  CloudFunctionComputeUpdate,
+  CloudFunctionIngressSettings,
   CloudFunctionMetadata,
   CloudSchedulerInfo,
   FunctionMetricsResult,
+  FunctionResourceUsage24h,
   FunctionsDiscoveryResult,
   FunctionSourceLocation,
   InvokeFunctionOptions,
@@ -37,6 +40,7 @@ export class CloudFunctionsService implements vscode.Disposable {
   private _cache = new Map<string, { timestamp: number; result: FunctionsDiscoveryResult }>();
   private _inFlight = new Map<string, Promise<FunctionsDiscoveryResult>>();
   private _metricsCache = new Map<string, { timestamp: number; result: FunctionMetricsResult }>();
+  private _usageCache = new Map<string, { timestamp: number; data: FunctionResourceUsage24h | undefined }>();
   private _scheduleCache = new Map<string, { timestamp: number; data: Map<string, CloudSchedulerInfo> }>();
   private _silentWarmed = new Set<string>();
 
@@ -49,6 +53,7 @@ export class CloudFunctionsService implements vscode.Disposable {
     this._connectionListener = ConnectionManager.getInstance().onDidChangeConnections(() => {
       this._cache.clear();
       this._metricsCache.clear();
+      this._usageCache.clear();
       this._scheduleCache.clear();
       this._silentWarmed.clear();
       clearGcpAuthCache();
@@ -69,6 +74,7 @@ export class CloudFunctionsService implements vscode.Disposable {
     this._cache.clear();
     this._inFlight.clear();
     this._metricsCache.clear();
+    this._usageCache.clear();
     this._scheduleCache.clear();
     this._silentWarmed.clear();
     clearGcpAuthCache();
@@ -78,6 +84,11 @@ export class CloudFunctionsService implements vscode.Disposable {
     if (connectionId) {
       this._cache.delete(connectionId);
       this._metricsCache.delete(connectionId);
+      for (const k of this._usageCache.keys()) {
+        if (k.startsWith(`${connectionId}:`)) {
+          this._usageCache.delete(k);
+        }
+      }
       this._scheduleCache.delete(connectionId);
       this._silentWarmed.delete(connectionId);
       const pid = ConnectionManager.getInstance().getEffectiveProjectId(
@@ -89,6 +100,7 @@ export class CloudFunctionsService implements vscode.Disposable {
     } else {
       this._cache.clear();
       this._metricsCache.clear();
+      this._usageCache.clear();
       this._scheduleCache.clear();
       this._silentWarmed.clear();
       clearGcpAuthCache();
@@ -524,23 +536,7 @@ export class CloudFunctionsService implements vscode.Disposable {
 
     const op: any = await patchRes.res.json();
     if (op?.name && !op.done) {
-      const opUrl = `https://cloudfunctions.googleapis.com/v2/${String(op.name).replace(/^\/+/, "")}`;
-      const deadline = Date.now() + 60_000;
-      while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 2000));
-        const pollRes = await fetchWithGcpFallback(connectionId, projectId, opUrl, {
-          headers: { Accept: "application/json" },
-          signal: AbortSignal.timeout(10000),
-        });
-        if (!pollRes.res.ok) continue;
-        const pollData: any = await pollRes.res.json();
-        if (pollData?.done) {
-          if (pollData.error) {
-            throw new Error(pollData.error.message || "Cloud Functions deployment operation failed.");
-          }
-          break;
-        }
-      }
+      await this._pollOperation(connectionId, projectId, String(op.name), 60_000);
     }
 
     const refreshed = await fetchWithGcpFallback(connectionId, projectId, fnUrl, {
@@ -558,6 +554,248 @@ export class CloudFunctionsService implements vscode.Disposable {
       serviceConfig: {
         ...(currentRaw?.serviceConfig || {}),
         environmentVariables: mergedEnv,
+      },
+    });
+  }
+
+  /**
+   * Poll a Cloud Functions v2 Long-Running Operation until completion or timeout.
+   */
+  private async _pollOperation(
+    connectionId: string,
+    projectId: string,
+    operationName: string,
+    timeoutMs: number
+  ): Promise<void> {
+    const opUrl = `https://cloudfunctions.googleapis.com/v2/${operationName.replace(/^\/+/, "")}`;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const pollRes = await fetchWithGcpFallback(connectionId, projectId, opUrl, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!pollRes.res.ok) continue;
+      const pollData: any = await pollRes.res.json();
+      if (pollData?.done) {
+        if (pollData.error) {
+          throw new Error(pollData.error.message || "Cloud Functions deployment operation failed.");
+        }
+        return;
+      }
+    }
+  }
+
+  /**
+   * Fetch 24h container resource usage (memory p95%, CPU p95%, peak instances) for a Gen 2 function.
+   */
+  public async getFunctionResourceUsage24h(
+    connectionId: string,
+    fn: CloudFunctionMetadata,
+    bypassCache = false
+  ): Promise<FunctionResourceUsage24h | undefined> {
+    if (fn.isEmulated || fn.environment === "GEN_1") {
+      return undefined;
+    }
+    const serviceName = fn.cloudRunService || fn.shortName;
+    if (!serviceName) {
+      return undefined;
+    }
+    const cacheKey = `${connectionId}:${fn.name}`;
+    if (!bypassCache) {
+      const cached = this._usageCache.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < 60_000) {
+        return cached.data;
+      }
+    }
+    const connMgr = ConnectionManager.getInstance();
+    const conn = connMgr.getConnection(connectionId);
+    if (!conn || conn.isLocalJson || conn.isEmulator) {
+      return undefined;
+    }
+    const projectId = connMgr.getEffectiveProjectId(conn);
+    if (!projectId) {
+      return undefined;
+    }
+    const data = await fetchFunctionResourceUsage24h(connectionId, projectId, serviceName, fn.region);
+    this._setBoundedCache(this._usageCache, cacheKey, { timestamp: Date.now(), data });
+    return data;
+  }
+
+  /**
+   * Patch compute, scaling, ingress, and runtime fields for a deployed Cloud Function,
+   * polling the Long-Running Operation until the new revision rolls out (or Cloud Build finishes).
+   */
+  public async updateFunctionComputeConfig(
+    connectionId: string,
+    functionName: string,
+    updates: CloudFunctionComputeUpdate
+  ): Promise<CloudFunctionMetadata> {
+    const connMgr = ConnectionManager.getInstance();
+    const conn = connMgr.getConnection(connectionId);
+    if (!conn || conn.isLocalJson || conn.isEmulator) {
+      throw new Error("Compute & scaling updates are only supported for deployed Cloud Functions.");
+    }
+    const projectId = connMgr.getEffectiveProjectId(conn);
+    if (!projectId) {
+      throw new Error("Project ID could not be resolved for this connection.");
+    }
+
+    const cleanName = functionName.replace(/^\/+/, "");
+    const fnUrl = `https://cloudfunctions.googleapis.com/v2/${cleanName}`;
+
+    const getRes = await fetchWithGcpFallback(connectionId, projectId, fnUrl, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!getRes.res.ok) {
+      const errText = await getRes.res.text().catch(() => getRes.res.statusText);
+      throw new Error(`Failed to fetch current function config (${getRes.res.status}): ${errText.slice(0, 250)}`);
+    }
+
+    const currentRaw: any = await getRes.res.json();
+    const isGen1 = currentRaw?.environment === "GEN_1";
+
+    const serviceConfig: Record<string, unknown> = {};
+    let buildConfig: Record<string, unknown> | undefined;
+    const maskFields: string[] = [];
+
+    if (updates.runtime !== undefined) {
+      const rt = String(updates.runtime).trim();
+      if (!rt) {
+        throw new Error("Runtime value cannot be empty.");
+      }
+      if (rt !== currentRaw?.buildConfig?.runtime) {
+        buildConfig = { runtime: rt };
+        maskFields.push("buildConfig.runtime");
+      }
+    }
+
+    if (updates.availableMemory !== undefined) {
+      const mem = String(updates.availableMemory).trim();
+      if (!mem) {
+        throw new Error("Memory value cannot be empty.");
+      }
+      serviceConfig.availableMemory = mem;
+      maskFields.push("serviceConfig.availableMemory");
+    }
+
+    if (updates.availableCpu !== undefined && !isGen1) {
+      const cpu = String(updates.availableCpu).trim();
+      serviceConfig.availableCpu = cpu;
+      maskFields.push("serviceConfig.availableCpu");
+    }
+
+    if (updates.timeoutSeconds !== undefined) {
+      const maxTimeout = isGen1 ? 540 : 3600;
+      const t = Number(updates.timeoutSeconds);
+      if (!Number.isInteger(t) || t < 1 || t > maxTimeout) {
+        throw new Error(`Timeout must be an integer between 1 and ${maxTimeout} seconds.`);
+      }
+      serviceConfig.timeoutSeconds = t;
+      maskFields.push("serviceConfig.timeoutSeconds");
+    }
+
+    if (updates.minInstanceCount !== undefined) {
+      const minInst = Number(updates.minInstanceCount);
+      if (!Number.isInteger(minInst) || minInst < 0) {
+        throw new Error("Min instances must be an integer >= 0.");
+      }
+      serviceConfig.minInstanceCount = minInst;
+      maskFields.push("serviceConfig.minInstanceCount");
+    }
+
+    if (updates.maxInstanceCount !== undefined) {
+      const maxInst = Number(updates.maxInstanceCount);
+      if (!Number.isInteger(maxInst) || maxInst < 0) {
+        throw new Error("Max instances must be an integer >= 0 (0 = auto).");
+      }
+      if (
+        maxInst > 0 &&
+        updates.minInstanceCount !== undefined &&
+        Number(updates.minInstanceCount) > maxInst
+      ) {
+        throw new Error("Min instances cannot exceed Max instances.");
+      }
+      serviceConfig.maxInstanceCount = maxInst;
+      maskFields.push("serviceConfig.maxInstanceCount");
+    }
+
+    if (updates.maxInstanceRequestConcurrency !== undefined && !isGen1) {
+      const conc = Number(updates.maxInstanceRequestConcurrency);
+      if (!Number.isInteger(conc) || conc < 1 || conc > 1000) {
+        throw new Error("Concurrency must be an integer between 1 and 1000.");
+      }
+      serviceConfig.maxInstanceRequestConcurrency = conc;
+      maskFields.push("serviceConfig.maxInstanceRequestConcurrency");
+    }
+
+    if (updates.ingressSettings !== undefined) {
+      const allowedIngress: CloudFunctionIngressSettings[] = [
+        "ALLOW_ALL",
+        "ALLOW_INTERNAL_ONLY",
+        "ALLOW_INTERNAL_AND_GCLB",
+      ];
+      if (!allowedIngress.includes(updates.ingressSettings)) {
+        throw new Error(`Invalid ingress setting '${updates.ingressSettings}'.`);
+      }
+      serviceConfig.ingressSettings = updates.ingressSettings;
+      maskFields.push("serviceConfig.ingressSettings");
+    }
+
+    if (maskFields.length === 0) {
+      throw new Error("No valid compute, scaling, or runtime fields were provided to update.");
+    }
+
+    const patchBody: Record<string, unknown> = {};
+    if (Object.keys(serviceConfig).length > 0) {
+      patchBody.serviceConfig = serviceConfig;
+    }
+    if (buildConfig) {
+      patchBody.buildConfig = buildConfig;
+    }
+
+    const patchUrl = `${fnUrl}?updateMask=${encodeURIComponent(maskFields.join(","))}`;
+    const patchRes = await fetchWithGcpFallback(connectionId, projectId, patchUrl, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(patchBody),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!patchRes.res.ok) {
+      const errText = await patchRes.res.text().catch(() => patchRes.res.statusText);
+      throw new Error(`Failed to update compute & runtime (${patchRes.res.status}): ${errText.slice(0, 300)}`);
+    }
+
+    const op: any = await patchRes.res.json();
+    if (op?.name && !op.done) {
+      const pollTimeout = buildConfig ? 300_000 : 90_000;
+      await this._pollOperation(connectionId, projectId, String(op.name), pollTimeout);
+    }
+
+    const refreshed = await fetchWithGcpFallback(connectionId, projectId, fnUrl, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(12000),
+    });
+    this.clearCache(connectionId);
+    if (refreshed.res.ok) {
+      const freshRaw: any = await refreshed.res.json();
+      return parseRawCloudFunction(freshRaw);
+    }
+
+    return parseRawCloudFunction({
+      ...currentRaw,
+      serviceConfig: {
+        ...(currentRaw?.serviceConfig || {}),
+        ...serviceConfig,
+      },
+      buildConfig: {
+        ...(currentRaw?.buildConfig || {}),
+        ...(buildConfig || {}),
       },
     });
   }

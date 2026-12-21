@@ -32,6 +32,13 @@ export function getFunctionsTableClientScript(): string {
     let addingEnvVar = false;
     let envSaving = false;
     let envNoticeMsg = '';
+    let editingCompute = false;
+    let computeSaving = false;
+    let computeNoticeMsg = '';
+    let computeErrorMsg = '';
+    let resourceUsageMap = {};
+    let resourceUsageLoading = new Set();
+    let pendingComputeDraft = null;
     const RESERVED_ENV_KEYS = new Set([
       'FIREBASE_CONFIG', 'GCLOUD_PROJECT', 'EVENTARC_CLOUD_EVENT_SOURCE',
       'K_SERVICE', 'K_REVISION', 'K_CONFIGURATION', 'PORT',
@@ -222,16 +229,14 @@ export function getFunctionsTableClientScript(): string {
         latEl.textContent = fn.metrics24h?.p95LatencyMs !== undefined ? fn.metrics24h.p95LatencyMs + ' ms' : '—';
         toEl.textContent = 'p95 • timeout ' + (fn.timeoutSeconds || 60) + 's';
       }
+    }
 
-      const compEl = document.getElementById('focusKpiCompute');
-      const rtEl = document.getElementById('focusKpiRuntime');
-      if (compEl && rtEl) {
-        const mem = fn.availableMemory || '256Mi';
-        const cpu = fn.availableCpu ? ' • ' + fn.availableCpu + ' vCPU' : '';
-        const conc = fn.maxInstanceRequestConcurrency ?? (fn.environment === 'GEN_1' ? 1 : 80);
-        compEl.textContent = mem + cpu + ' • conc ' + conc;
-        rtEl.textContent = (fn.runtime || (fn.isEmulated ? 'emulator' : '—')) + ' • ' + fn.region + ' • min ' + (fn.minInstanceCount || 0) + '..' + (fn.maxInstanceCount ?? 'auto');
-      }
+    function maybeRequestResourceUsage(fn) {
+      if (!fn || fn.isEmulated || fn.environment === 'GEN_1' || fn.syncStatus === 'Local Only') return;
+      if (Object.prototype.hasOwnProperty.call(resourceUsageMap, fn.shortName)) return;
+      if (resourceUsageLoading.has(fn.shortName)) return;
+      resourceUsageLoading.add(fn.shortName);
+      vscode.postMessage({ command: 'fetchResourceUsage', fnName: fn.shortName });
     }
 
     function enterFocusMode(fnName, tab) {
@@ -240,6 +245,11 @@ export function getFunctionsTableClientScript(): string {
         editingEnvKey = null;
         addingEnvVar = false;
         envNoticeMsg = '';
+        editingCompute = false;
+        computeSaving = false;
+        computeNoticeMsg = '';
+        computeErrorMsg = '';
+        pendingComputeDraft = null;
       }
       viewMode = 'focus';
       selectedFnName = fnName;
@@ -299,6 +309,8 @@ export function getFunctionsTableClientScript(): string {
         renderLogs();
       }
       if (tab === 'details' && selectedFnName) {
+        const fnObj = getCombinedFunctions().find(f => f.shortName === selectedFnName);
+        if (fnObj) maybeRequestResourceUsage(fnObj);
         renderDetails(selectedFnName);
       }
       if (tab === 'runner') {
@@ -768,6 +780,42 @@ export function getFunctionsTableClientScript(): string {
         const pct = totalInv > 0 ? ((totalErr / totalInv) * 100).toFixed(1) : '0.0';
         errEl.textContent = totalErr > 0 ? totalErr + ' errs (' + pct + '%)' : '0% err';
       }
+
+      const costValEl = document.getElementById('kpiCostVal');
+      const costSubEl = document.getElementById('kpiCostSub');
+      const costCardEl = document.getElementById('kpiCostCard');
+      if (costValEl && costSubEl && costCardEl) {
+        if (isEmulator) {
+          costValEl.textContent = '—';
+          costValEl.style.color = '';
+          costSubEl.textContent = 'Emulator';
+          costCardEl.title = 'Cost estimation is not applicable for local emulator.';
+        } else {
+          const fleet = computeFleetCostSummary(allFunctions);
+          if (fleet.netTotal < 0.01 && !fleet.freeTierExceeded) {
+            costValEl.textContent = '$0.00';
+            costValEl.style.color = '#3fb950';
+            costSubEl.textContent = (metricsState === 'loading' && fleet.totalIdleCost < 0.01)
+              ? 'loading traffic'
+              : fleet.freeTierPct + '% free tier';
+          } else {
+            costValEl.textContent = '~' + formatUsd(fleet.netTotal) + '/mo';
+            costValEl.style.color = '';
+            costSubEl.textContent = 'gross ' + formatUsd(fleet.grossTotal) + (fleet.totalIdleCost >= 0.01 ? ' • idle ' + formatUsd(fleet.totalIdleCost) : '');
+          }
+          const lines = [
+            'Estimated Monthly Fleet Cost (Cloud Functions Gen 2 / Cloud Run)',
+            'Net (after shared GCP Free Tier): ' + (fleet.netTotal < 0.01 && !fleet.freeTierExceeded ? '$0.00/mo' : '~' + formatUsd(fleet.netTotal) + '/mo'),
+            'Gross (before Free Tier): ' + formatUsd(fleet.grossTotal) + '/mo',
+            '  • Invocations: ' + formatUsd(fleet.totalInvCost) + ' (' + Math.round(fleet.monthlyInv).toLocaleString() + ' / 2,000,000 free)',
+            '  • Active compute: ' + formatUsd(fleet.totalActiveCost),
+            '  • Idle min-instances: ' + formatUsd(fleet.totalIdleCost),
+            'Free Tier peak quota used: ' + fleet.rawFreeTierPct + '% (GiB-s: ' + Math.round(fleet.totalGiBSec).toLocaleString() + '/360,000 • vCPU-s: ' + Math.round(fleet.totalCpuSec).toLocaleString() + '/180,000)',
+            'Note: Uses p95 latency as a conservative upper bound (actual bills may be lower). Click to sort by highest cost.',
+          ];
+          costCardEl.title = lines.join('\\n');
+        }
+      }
     }
 
     function matchesFilter(fn) {
@@ -839,6 +887,10 @@ export function getFunctionsTableClientScript(): string {
           va = a.metrics24h ? a.metrics24h.invocations : -1;
           vb = b.metrics24h ? b.metrics24h.invocations : -1;
           return (va - vb) * mul;
+        } else if (sortCol === 'cost') {
+          va = computeFunctionCostUnits(a).grossTotal;
+          vb = computeFunctionCostUnits(b).grossTotal;
+          return (va - vb) * mul;
         } else {
           va = (a.shortName || '').toLowerCase();
           vb = (b.shortName || '').toLowerCase();
@@ -866,7 +918,7 @@ export function getFunctionsTableClientScript(): string {
       const rows = sortRows(getCombinedFunctions().filter(matchesFilter));
 
       if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="empty-msg">No Cloud Functions match the active filters.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="empty-msg">No Cloud Functions match the active filters.</td></tr>';
         return;
       }
 
@@ -955,6 +1007,23 @@ export function getFunctionsTableClientScript(): string {
           }
         }
 
+        let costCellHtml = '<span style="opacity:0.55;">—</span>';
+        if (!fn.isEmulated && fn.syncStatus !== 'Local Only') {
+          const cu = computeFunctionCostUnits(fn);
+          const costTitle = [
+            'Gross monthly share (before project Free Tier) — Tier-' + cu.tier + ' (' + (fn.region || 'default') + ')',
+            '  • Invocations: ' + formatUsd(cu.invCost) + ' (' + Math.round(cu.monthlyInv).toLocaleString() + '/mo)',
+            '  • Active compute: ' + formatUsd(cu.activeCost) + ' (' + cu.memGiB.toFixed(2) + ' GiB • ' + cu.cpu + ' vCPU)',
+            '  • Idle min-instances: ' + formatUsd(cu.idleCost),
+          ].join('\\n');
+          const tierBadge = cu.tier === 2 ? ' <span class="badge" style="font-size:0.68em; padding:0 4px;" title="Tier-2 region pricing">T2</span>' : '';
+          const valStyle = cu.grossTotal < 0.01 ? 'opacity:0.6;' : 'font-weight:600;';
+          const subLine = cu.idleCost >= 0.01
+            ? '<div style="font-size:0.76em; color:#f48771; font-weight:600;">🔥 idle ' + formatUsd(cu.idleCost) + '</div>'
+            : '<div style="font-size:0.76em; opacity:0.65;">gross</div>';
+          costCellHtml = '<div title="' + esc(costTitle) + '"><div style="' + valStyle + '">' + formatUsd(cu.grossTotal) + '/mo' + tierBadge + '</div>' + subLine + '</div>';
+        }
+
         const isRowListening = isListening && activeListenScope === fn.shortName;
         const isSelected = selectedFnName === fn.shortName;
 
@@ -976,6 +1045,7 @@ export function getFunctionsTableClientScript(): string {
           '<td class="cell-compute">' + computeHtml + '</td>' +
           '<td class="cell-secrets">' + secretsHtml + '</td>' +
           '<td class="cell-health">' + healthHtml + '</td>' +
+          '<td class="cell-cost">' + costCellHtml + '</td>' +
           '<td class="sticky-actions">' +
             '<div class="row-actions">' +
               '<button class="action-btn secondary" data-action="fetchLogs" data-fn="' + esc(fn.shortName) + '" title="Fetch recent logs (1-shot, quota-safe)">📜 Logs</button>' +
@@ -1093,6 +1163,337 @@ export function getFunctionsTableClientScript(): string {
       return /key|secret|token|password|pwd|auth|private|credential|api_key/i.test(k);
     }
 
+    function defaultAutoCpuForMem(memMi) {
+      if (memMi <= 128) return 0.083;
+      if (memMi <= 256) return 0.167;
+      if (memMi <= 512) return 0.333;
+      if (memMi <= 1024) return 0.583;
+      if (memMi <= 2048) return 1;
+      if (memMi <= 4096) return 2;
+      if (memMi <= 8192) return 4;
+      return 8;
+    }
+
+    const TIER1_REGIONS = new Set([
+      'us-central1', 'us-east1', 'us-east4', 'us-west1', 'us-south1',
+      'europe-west1', 'europe-west4', 'europe-north1', 'europe-west9', 'europe-southwest1',
+      'asia-east1', 'asia-south1', 'asia-southeast1'
+    ]);
+
+    const GCP_FREE_TIER = {
+      invocations: 2000000,
+      gibSec: 360000,
+      vcpuSec: 180000,
+    };
+
+    function getRegionPricing(region) {
+      const r = String(region || '').toLowerCase();
+      const isTier1 = !r || TIER1_REGIONS.has(r);
+      if (isTier1) {
+        return { tier: 1, memActive: 0.0000025, cpuActive: 0.000024, memIdle: 0.0000025, cpuIdle: 0.0000025, invPerMillion: 0.40 };
+      }
+      return { tier: 2, memActive: 0.0000035, cpuActive: 0.0000336, memIdle: 0.0000035, cpuIdle: 0.0000035, invPerMillion: 0.40 };
+    }
+
+    function computeFunctionCostUnits(fn, overridePatch) {
+      if (!fn || fn.isEmulated || fn.syncStatus === 'Local Only') {
+        return { tier: 1, memGiB: 0, cpu: 0, monthlyInv: 0, activeGiBSec: 0, activeCpuSec: 0, idleGiBSec: 0, idleCpuSec: 0, invCost: 0, activeMemCost: 0, activeCpuCost: 0, idleMemCost: 0, idleCpuCost: 0, activeCost: 0, idleCost: 0, grossTotal: 0 };
+      }
+      const p = overridePatch || {};
+      const memStr = p.availableMemory !== undefined ? p.availableMemory : (fn.availableMemory || '256Mi');
+      const cpuStr = p.availableCpu !== undefined ? p.availableCpu : (fn.availableCpu || '');
+      const minInst = p.minInstanceCount !== undefined ? Math.max(0, Number(p.minInstanceCount || 0)) : Math.max(0, Number(fn.minInstanceCount || 0));
+      const pricing = getRegionPricing(fn.region);
+      const memMi = parseMemoryMi(memStr);
+      const memGiB = memMi / 1024;
+      const cpu = cpuStr ? (parseFloat(cpuStr) || defaultAutoCpuForMem(memMi)) : defaultAutoCpuForMem(memMi);
+      const monthlyInv = Math.max(0, Number(fn.metrics24h?.invocations || 0)) * 30;
+      const durSec = Math.max(0.05, Number(fn.metrics24h?.p95LatencyMs || 150) / 1000);
+      const activeSec = monthlyInv * durSec;
+      const activeGiBSec = activeSec * memGiB;
+      const activeCpuSec = activeSec * cpu;
+      const idleSec = minInst * 2592000;
+      const idleGiBSec = idleSec * memGiB;
+      const idleCpuSec = idleSec * cpu;
+      const invCost = (monthlyInv / 1e6) * pricing.invPerMillion;
+      const activeMemCost = activeGiBSec * pricing.memActive;
+      const activeCpuCost = activeCpuSec * pricing.cpuActive;
+      const idleMemCost = idleGiBSec * pricing.memIdle;
+      const idleCpuCost = idleCpuSec * pricing.cpuIdle;
+      const activeCost = activeMemCost + activeCpuCost;
+      const idleCost = idleMemCost + idleCpuCost;
+      return {
+        tier: pricing.tier,
+        memGiB,
+        cpu,
+        monthlyInv,
+        activeGiBSec,
+        activeCpuSec,
+        idleGiBSec,
+        idleCpuSec,
+        invCost,
+        activeMemCost,
+        activeCpuCost,
+        idleMemCost,
+        idleCpuCost,
+        activeCost,
+        idleCost,
+        grossTotal: invCost + activeCost + idleCost,
+      };
+    }
+
+    function computeFleetCostSummary(functionsList, overrideFnName, overridePatch) {
+      let monthlyInv = 0;
+      let activeGiBSec = 0;
+      let idleGiBSec = 0;
+      let activeCpuSec = 0;
+      let idleCpuSec = 0;
+      let totalInvCost = 0;
+      let totalActiveMemCost = 0;
+      let totalActiveCpuCost = 0;
+      let totalIdleMemCost = 0;
+      let totalIdleCpuCost = 0;
+
+      for (const f of (functionsList || [])) {
+        const patch = (overrideFnName && f.shortName === overrideFnName) ? overridePatch : undefined;
+        const u = computeFunctionCostUnits(f, patch);
+        monthlyInv += u.monthlyInv;
+        activeGiBSec += u.activeGiBSec;
+        idleGiBSec += u.idleGiBSec;
+        activeCpuSec += u.activeCpuSec;
+        idleCpuSec += u.idleCpuSec;
+        totalInvCost += u.invCost;
+        totalActiveMemCost += u.activeMemCost;
+        totalActiveCpuCost += u.activeCpuCost;
+        totalIdleMemCost += u.idleMemCost;
+        totalIdleCpuCost += u.idleCpuCost;
+      }
+
+      const totalActiveCost = totalActiveMemCost + totalActiveCpuCost;
+      const totalIdleCost = totalIdleMemCost + totalIdleCpuCost;
+      const grossTotal = totalInvCost + totalActiveCost + totalIdleCost;
+      const totalGiBSec = activeGiBSec + idleGiBSec;
+      const totalCpuSec = activeCpuSec + idleCpuSec;
+
+      const avgMemActiveRate = activeGiBSec > 0 ? totalActiveMemCost / activeGiBSec : 0.0000025;
+      const avgMemIdleRate = idleGiBSec > 0 ? totalIdleMemCost / idleGiBSec : 0.0000025;
+      const avgCpuActiveRate = activeCpuSec > 0 ? totalActiveCpuCost / activeCpuSec : 0.000024;
+      const avgCpuIdleRate = idleCpuSec > 0 ? totalIdleCpuCost / idleCpuSec : 0.0000025;
+
+      const freeGibForActive = Math.min(activeGiBSec, GCP_FREE_TIER.gibSec);
+      const freeGibForIdle = Math.min(idleGiBSec, Math.max(0, GCP_FREE_TIER.gibSec - freeGibForActive));
+      const freeCpuForActive = Math.min(activeCpuSec, GCP_FREE_TIER.vcpuSec);
+      const freeCpuForIdle = Math.min(idleCpuSec, Math.max(0, GCP_FREE_TIER.vcpuSec - freeCpuForActive));
+
+      const billableInvCost = Math.max(0, monthlyInv - GCP_FREE_TIER.invocations) / 1e6 * 0.40;
+      const billableActiveMemCost = Math.max(0, activeGiBSec - freeGibForActive) * avgMemActiveRate;
+      const billableIdleMemCost = Math.max(0, idleGiBSec - freeGibForIdle) * avgMemIdleRate;
+      const billableActiveCpuCost = Math.max(0, activeCpuSec - freeCpuForActive) * avgCpuActiveRate;
+      const billableIdleCpuCost = Math.max(0, idleCpuSec - freeCpuForIdle) * avgCpuIdleRate;
+
+      const netTotal = Math.max(0, Math.min(grossTotal, billableInvCost + billableActiveMemCost + billableIdleMemCost + billableActiveCpuCost + billableIdleCpuCost));
+
+      const invRatio = monthlyInv / GCP_FREE_TIER.invocations;
+      const gibRatio = totalGiBSec / GCP_FREE_TIER.gibSec;
+      const cpuRatio = totalCpuSec / GCP_FREE_TIER.vcpuSec;
+      const maxRatio = Math.max(invRatio, gibRatio, cpuRatio);
+
+      return {
+        monthlyInv,
+        totalGiBSec,
+        totalCpuSec,
+        totalInvCost,
+        totalActiveCost,
+        totalIdleCost,
+        grossTotal,
+        netTotal,
+        freeTierPct: Math.min(100, Math.round(maxRatio * 100)),
+        rawFreeTierPct: Math.round(maxRatio * 100),
+        freeTierExceeded: invRatio > 1 || gibRatio > 1 || cpuRatio > 1,
+      };
+    }
+
+    function estimateMonthlyCostUsd(memStr, cpuStr, minInst, invocations24h, latencyMs, region) {
+      const pricing = getRegionPricing(region);
+      const memMi = parseMemoryMi(memStr || '256Mi');
+      const memGiB = memMi / 1024;
+      const cpu = cpuStr ? (parseFloat(cpuStr) || defaultAutoCpuForMem(memMi)) : defaultAutoCpuForMem(memMi);
+      const monthlyInv = Math.max(0, Number(invocations24h || 0)) * 30;
+      const durSec = Math.max(0.05, Number(latencyMs || 150) / 1000);
+      const activeSec = monthlyInv * durSec;
+      const activeCost = activeSec * (memGiB * pricing.memActive + cpu * pricing.cpuActive) + (monthlyInv / 1e6) * pricing.invPerMillion;
+      const minN = Math.max(0, Number(minInst || 0));
+      const idleSec = minN * 2592000;
+      const idleCost = idleSec * (memGiB * pricing.memIdle + cpu * pricing.cpuIdle);
+      return {
+        tier: pricing.tier,
+        total: activeCost + idleCost,
+        activeCost,
+        idleCost,
+        memGiB,
+        cpu,
+      };
+    }
+
+    function buildCostPreviewHtml(fn, newMem, newCpu, newMin) {
+      const curEst = estimateMonthlyCostUsd(
+        fn.availableMemory || '256Mi',
+        fn.availableCpu || '',
+        fn.minInstanceCount || 0,
+        fn.metrics24h?.invocations,
+        fn.metrics24h?.p95LatencyMs,
+        fn.region
+      );
+      const newEst = estimateMonthlyCostUsd(
+        newMem,
+        newCpu,
+        newMin,
+        fn.metrics24h?.invocations,
+        fn.metrics24h?.p95LatencyMs,
+        fn.region
+      );
+      const delta = newEst.total - curEst.total;
+      const deltaTxt = Math.abs(delta) < 0.01
+        ? 'no change'
+        : (delta > 0 ? '+' + formatUsd(delta) : '-' + formatUsd(Math.abs(delta))) + '/mo';
+      const deltaColor = delta > 0.25 ? '#e5c07b' : (delta < -0.25 ? '#3fb950' : 'inherit');
+      const invNote = fn.metrics24h
+        ? ('Tier-' + newEst.tier + ' • ' + fn.metrics24h.invocations.toLocaleString() + ' req/24h')
+        : ('Tier-' + newEst.tier + ' • no 24h traffic');
+
+      const curFleet = computeFleetCostSummary(allFunctions);
+      const newFleet = computeFleetCostSummary(allFunctions, fn.shortName, {
+        availableMemory: newMem,
+        availableCpu: newCpu,
+        minInstanceCount: newMin,
+      });
+      const fleetDelta = newFleet.netTotal - curFleet.netTotal;
+      const fleetDeltaTxt = Math.abs(fleetDelta) < 0.01
+        ? 'no change'
+        : (fleetDelta > 0 ? '+' + formatUsd(fleetDelta) : '-' + formatUsd(Math.abs(fleetDelta))) + '/mo';
+      const fleetDeltaColor = fleetDelta > 0.25 ? '#e5c07b' : (fleetDelta < -0.25 ? '#3fb950' : 'inherit');
+      const fleetLine = (!newFleet.freeTierExceeded && newFleet.netTotal < 0.01)
+        ? 'Project bill (after Free Tier): <span style="color:#3fb950; font-weight:600;">$0.00/mo</span> (' + newFleet.freeTierPct + '% of free tier used)'
+        : 'Project bill (after Free Tier): <code>' + formatUsd(curFleet.netTotal) + '/mo</code> → <code>' + formatUsd(newFleet.netTotal) + '/mo</code> <span style="font-weight:600; color:' + fleetDeltaColor + ';">(' + esc(fleetDeltaTxt) + ')</span>';
+
+      return (
+        '<div style="display:flex; flex-direction:column; gap:3px;">' +
+          '<div>' +
+            '<strong>Function Gross:</strong> ' +
+            '<code>' + formatUsd(curEst.total) + '/mo</code> → <code>' + formatUsd(newEst.total) + '/mo</code> ' +
+            '<span style="font-weight:600; color:' + deltaColor + ';">(' + esc(deltaTxt) + ')</span> ' +
+            '<span style="opacity:0.7;">(' + esc(invNote) + ')</span>' +
+          '</div>' +
+          '<div style="font-size:0.95em; opacity:0.92;">' + fleetLine + '</div>' +
+        '</div>' +
+        (newMin > 0
+          ? '<div style="color:#e5c07b; font-weight:600;">⚡ Idle min-instance cost (' + newMin + ' warm): ~' + formatUsd(newEst.idleCost) + '/mo</div>'
+          : '')
+      );
+    }
+
+    function formatUsd(val) {
+      if (val < 0.01) return '<$0.01';
+      return '$' + val.toFixed(2);
+    }
+
+    function buildComputeRecommendations(fn, usage) {
+      const recs = [];
+      if (fn.isEmulated || fn.syncStatus === 'Local Only') return recs;
+      const isGen1 = fn.environment === 'GEN_1';
+      const memTiers = isGen1
+        ? ['128Mi', '256Mi', '512Mi', '1Gi', '2Gi', '4Gi', '8Gi']
+        : ['128Mi', '256Mi', '512Mi', '1Gi', '2Gi', '4Gi', '8Gi', '16Gi', '32Gi'];
+      const curMem = fn.availableMemory || '256Mi';
+      const memIdx = memTiers.indexOf(curMem);
+
+      if (usage && usage.memoryP95Percent !== undefined) {
+        if (usage.memoryP95Percent < 25 && memIdx > 1) {
+          const nextMem = memTiers[memIdx - 1];
+          const curEst = estimateMonthlyCostUsd(curMem, fn.availableCpu, fn.minInstanceCount || 0, fn.metrics24h?.invocations, fn.metrics24h?.p95LatencyMs, fn.region);
+          const newEst = estimateMonthlyCostUsd(nextMem, fn.availableCpu, fn.minInstanceCount || 0, fn.metrics24h?.invocations, fn.metrics24h?.p95LatencyMs, fn.region);
+          const diff = curEst.total - newEst.total;
+          recs.push({
+            id: 'mem-down',
+            kind: 'ok',
+            text: 'Memory p95 is ' + usage.memoryP95Percent + '% of ' + curMem + ' — downsize to ' + nextMem + (diff > 0.05 ? ' (saves ~' + formatUsd(diff) + '/mo)' : ''),
+            patch: { availableMemory: nextMem },
+          });
+        } else if (usage.memoryP95Percent > 85 && memIdx >= 0 && memIdx < memTiers.length - 1) {
+          const nextMem = memTiers[memIdx + 1];
+          recs.push({
+            id: 'mem-up',
+            kind: 'danger',
+            text: 'OOM risk: Memory p95 is ' + usage.memoryP95Percent + '% of ' + curMem + ' — bump to ' + nextMem,
+            patch: { availableMemory: nextMem },
+          });
+        }
+      }
+
+      if (!isGen1 && usage && usage.cpuP95Percent !== undefined && usage.cpuP95Percent > 85) {
+        const cpuTiers = [0.083, 0.167, 0.333, 0.583, 1, 2, 4, 8];
+        const curCpu = fn.availableCpu ? parseFloat(fn.availableCpu) : defaultAutoCpuForMem(parseMemoryMi(curMem));
+        const nextCpu = cpuTiers.find(c => c > curCpu + 0.01);
+        if (nextCpu) {
+          recs.push({
+            id: 'cpu-up',
+            kind: 'warn',
+            text: 'CPU saturation: p95 is ' + usage.cpuP95Percent + '% — raise CPU to ' + nextCpu + ' vCPU',
+            patch: { availableCpu: String(nextCpu) },
+          });
+        }
+      }
+
+      const minInst = fn.minInstanceCount || 0;
+      const inv24 = fn.metrics24h ? fn.metrics24h.invocations : undefined;
+      if (minInst > 0 && inv24 !== undefined && inv24 < 100) {
+        const est = estimateMonthlyCostUsd(curMem, fn.availableCpu, minInst, inv24, fn.metrics24h?.p95LatencyMs, fn.region);
+        recs.push({
+          id: 'min-inst',
+          kind: 'warn',
+          text: minInst + ' warm min instance' + (minInst > 1 ? 's' : '') + ' on low traffic (' + inv24 + ' req/24h) costs ~' + formatUsd(est.idleCost) + '/mo idle — set Min Instances to 0',
+          patch: { minInstanceCount: 0 },
+        });
+      }
+
+      const timeoutS = fn.timeoutSeconds || 60;
+      const p95Ms = fn.metrics24h?.p95LatencyMs;
+      if (p95Ms !== undefined && p95Ms > timeoutS * 1000 * 0.7) {
+        const suggestedTo = Math.min(isGen1 ? 540 : 3600, Math.max(timeoutS + 30, Math.ceil((p95Ms / 1000) * 2)));
+        recs.push({
+          id: 'timeout-up',
+          kind: 'warn',
+          text: 'Timeout risk: p95 latency (' + p95Ms + 'ms) is near ' + timeoutS + 's limit — raise to ' + suggestedTo + 's',
+          patch: { timeoutSeconds: suggestedTo },
+        });
+      }
+
+      return recs;
+    }
+
+    function updateComputeLivePreview(fnName) {
+      const fn = getCombinedFunctions().find(f => f.shortName === fnName);
+      if (!fn) return;
+      const memEl = document.getElementById('computeMemSelect');
+      const cpuEl = document.getElementById('computeCpuSelect');
+      const minEl = document.getElementById('computeMinInstInput');
+      const rtEl = document.getElementById('computeRuntimeSelect');
+
+      const previewEl = document.getElementById('computeCostPreview');
+      if (previewEl && memEl) {
+        const newMem = memEl.value;
+        const newCpu = cpuEl ? cpuEl.value : (fn.availableCpu || '');
+        const newMin = minEl ? Math.max(0, Number(minEl.value || 0)) : (fn.minInstanceCount || 0);
+        previewEl.innerHTML = buildCostPreviewHtml(fn, newMem, newCpu, newMin);
+      }
+
+      const warnEl = document.getElementById('computeRuntimeWarn');
+      if (warnEl && rtEl) {
+        const changed = rtEl.value && rtEl.value !== (fn.runtime || '');
+        warnEl.style.display = changed ? 'block' : 'none';
+      }
+    }
+
     function renderPropRow(label, valueHtml, copyValue, titleText) {
       return '<div class="prop-row">' +
         '<span class="prop-k">' + esc(label) + '</span>' +
@@ -1178,17 +1579,181 @@ export function getFunctionsTableClientScript(): string {
       configRows.push(renderPropRow('Last Deployed', esc(deployedFmt.text), '', deployedFmt.title));
       configRows.push(renderPropRow('Resource Name', esc(fn.name), fn.name, fn.name));
 
-      if (viewMode === 'fleet') {
-        const minInst = fn.minInstanceCount || 0;
-        const maxInst = fn.maxInstanceCount ?? 'auto';
-        const computeTxt = (fn.availableMemory || '256Mi') + ' / ' + (fn.timeoutSeconds || 60) + 's • conc ' + (fn.maxInstanceRequestConcurrency ?? 80) + ' • min ' + minInst + '..' + maxInst;
-        configRows.push(renderPropRow('Compute & Scaling', esc(computeTxt), '', computeTxt));
-      }
-
       const leftConfigHtml =
         '<div class="prop-section">' +
           '<div class="prop-section-head"><span>Configuration &amp; Identity</span><span class="badge">' + esc(fn.environment) + ' • ' + esc(fn.runtime || (fn.isEmulated ? 'emulator' : '—')) + '</span></div>' +
           '<div class="prop-list">' + configRows.join('') + '</div>' +
+        '</div>';
+
+      const canEditCompute = !isReadOnly && !fn.isEmulated && fn.syncStatus !== 'Local Only';
+      const isGen1 = fn.environment === 'GEN_1';
+      const draft = pendingComputeDraft && pendingComputeDraft.fnName === fn.shortName ? pendingComputeDraft : null;
+      const currentMem = fn.availableMemory || '256Mi';
+      const currentCpu = fn.availableCpu || '';
+      const currentTimeout = fn.timeoutSeconds || 60;
+      const currentMinInst = fn.minInstanceCount ?? 0;
+      const currentMaxInst = fn.maxInstanceCount ?? 0;
+      const currentConc = fn.maxInstanceRequestConcurrency ?? (isGen1 ? 1 : 80);
+      const currentIngress = fn.ingressSettings || 'ALLOW_ALL';
+      const currentRuntime = fn.runtime || (fn.isEmulated ? 'emulator' : '—');
+
+      const formMem = (draft && draft.availableMemory !== undefined) ? draft.availableMemory : currentMem;
+      const formCpu = (draft && draft.availableCpu !== undefined) ? draft.availableCpu : currentCpu;
+      const formTimeout = (draft && draft.timeoutSeconds !== undefined) ? draft.timeoutSeconds : currentTimeout;
+      const formMinInst = (draft && draft.minInstanceCount !== undefined) ? draft.minInstanceCount : currentMinInst;
+      const formMaxInst = (draft && draft.maxInstanceCount !== undefined) ? draft.maxInstanceCount : currentMaxInst;
+      const formConc = (draft && draft.maxInstanceRequestConcurrency !== undefined) ? draft.maxInstanceRequestConcurrency : currentConc;
+      const formIngress = (draft && draft.ingressSettings !== undefined) ? draft.ingressSettings : currentIngress;
+      const formRuntime = (draft && draft.runtime !== undefined) ? draft.runtime : currentRuntime;
+
+      const memOptionsBase = isGen1
+        ? ['128Mi', '256Mi', '512Mi', '1Gi', '2Gi', '4Gi', '8Gi']
+        : ['128Mi', '256Mi', '512Mi', '1Gi', '2Gi', '4Gi', '8Gi', '16Gi', '32Gi'];
+      const memOptions = memOptionsBase.includes(formMem) ? memOptionsBase : [formMem].concat(memOptionsBase);
+      const cpuOptionsBase = ['', '0.083', '0.167', '0.333', '0.583', '1', '2', '4', '8'];
+      const cpuOptions = cpuOptionsBase.includes(formCpu) ? cpuOptionsBase : [formCpu].concat(cpuOptionsBase);
+      const ingressOptions = ['ALLOW_ALL', 'ALLOW_INTERNAL_ONLY', 'ALLOW_INTERNAL_AND_GCLB'];
+      const runtimeOptionsBase = ['nodejs26', 'nodejs24', 'nodejs22', 'nodejs20', 'nodejs18', 'python312', 'python311', 'python310', 'go122', 'java21'];
+      const runtimeOptions = (!formRuntime || formRuntime === '—' || formRuntime === 'emulator' || runtimeOptionsBase.includes(formRuntime))
+        ? runtimeOptionsBase
+        : [formRuntime].concat(runtimeOptionsBase);
+
+      const usage = resourceUsageMap[fn.shortName];
+      const usageIsLoading = resourceUsageLoading.has(fn.shortName);
+      let usageStripHtml = '';
+      if (!fn.isEmulated && !isGen1 && fn.syncStatus !== 'Local Only') {
+        if (usageIsLoading) {
+          usageStripHtml = '<div class="usage-strip"><span style="opacity:0.7;">⏳ Loading 24h container usage...</span></div>';
+        } else if (usage) {
+          const memMiAlloc = parseMemoryMi(currentMem);
+          const memApproxMi = usage.memoryP95Percent !== undefined ? Math.round((usage.memoryP95Percent / 100) * memMiAlloc) : null;
+          const memClass = usage.memoryP95Percent > 85 ? 'danger' : (usage.memoryP95Percent < 25 ? 'ok' : '');
+          const cpuClass = usage.cpuP95Percent > 85 ? 'warn' : '';
+          usageStripHtml =
+            '<div class="usage-strip">' +
+              '<span style="opacity:0.75; font-weight:600;">24h Usage:</span>' +
+              (usage.memoryP95Percent !== undefined ? '<span class="usage-pill ' + memClass + '">Mem p95: ' + esc(usage.memoryP95Percent) + '%' + (memApproxMi !== null ? ' (~' + memApproxMi + 'Mi)' : '') + '</span>' : '') +
+              (usage.cpuP95Percent !== undefined ? '<span class="usage-pill ' + cpuClass + '">CPU p95: ' + esc(usage.cpuP95Percent) + '%</span>' : '') +
+              (usage.peakInstances !== undefined ? '<span class="usage-pill">Peak instances: ' + esc(usage.peakInstances) + (fn.maxInstanceCount ? ' / ' + fn.maxInstanceCount : '') + '</span>' : '') +
+            '</div>';
+        }
+      }
+
+      const recs = buildComputeRecommendations(fn, usage);
+      const recsHtml = recs.length > 0
+        ? '<div class="rec-list">' +
+            recs.map(r =>
+              '<div class="rec-item">' +
+                '<span>' + (r.kind === 'danger' ? '🔴 ' : (r.kind === 'ok' ? '💡 ' : '⚠️ ')) + esc(r.text) + '</span>' +
+                (canEditCompute ? '<button class="btn-xs secondary" data-action="applyComputeRec" data-fn="' + esc(fn.shortName) + '" data-patch="' + esc(JSON.stringify(r.patch)) + '">Apply</button>' : '') +
+              '</div>'
+            ).join('') +
+          '</div>'
+        : '';
+
+      const computeBannerHtml = (canEditCompute || computeNoticeMsg || computeErrorMsg)
+        ? '<div style="padding:6px 12px; font-size:0.8em; background:rgba(55,148,255,0.08); border-bottom:1px solid rgba(128,128,128,0.14); opacity:0.92;">' +
+            (canEditCompute ? 'ℹ️ Compute/scaling changes roll out a new Cloud Run revision immediately (no rebuild). Runtime changes trigger a full Cloud Build (1–3 min). Keep <code>setGlobalOptions</code> / <code>package.json</code> in sync.' : '') +
+            (computeNoticeMsg ? '<div style="margin-top:4px; font-weight:600; color:#3fb950;">' + esc(computeNoticeMsg) + '</div>' : '') +
+            (computeErrorMsg ? '<div style="margin-top:4px; font-weight:600; color:#f85149;">⚠️ ' + esc(computeErrorMsg) + '</div>' : '') +
+          '</div>'
+        : '';
+
+      let computeBodyHtml = '';
+      if (editingCompute && canEditCompute) {
+        const runtimeChanged = formRuntime !== currentRuntime && currentRuntime !== '—';
+
+        computeBodyHtml =
+          '<div class="compute-edit-grid">' +
+            '<div class="compute-field">' +
+              '<label for="computeMemSelect">Memory</label>' +
+              '<select id="computeMemSelect">' +
+                memOptions.map(m => '<option value="' + esc(m) + '"' + (m === formMem ? ' selected' : '') + '>' + esc(m) + '</option>').join('') +
+              '</select>' +
+            '</div>' +
+            (!isGen1
+              ? '<div class="compute-field">' +
+                  '<label for="computeCpuSelect">CPU (vCPU)</label>' +
+                  '<select id="computeCpuSelect">' +
+                    cpuOptions.map(c => '<option value="' + esc(c) + '"' + (c === formCpu ? ' selected' : '') + '>' + (c ? esc(c + ' vCPU') : 'Auto (default)') + '</option>').join('') +
+                  '</select>' +
+                '</div>'
+              : '') +
+            '<div class="compute-field">' +
+              '<label for="computeTimeoutInput">Timeout (1–' + (isGen1 ? '540' : '3600') + 's)</label>' +
+              '<input id="computeTimeoutInput" type="number" min="1" max="' + (isGen1 ? '540' : '3600') + '" value="' + esc(formTimeout) + '" />' +
+            '</div>' +
+            (!isGen1
+              ? '<div class="compute-field">' +
+                  '<label for="computeConcInput">Concurrency (1–1000)</label>' +
+                  '<input id="computeConcInput" type="number" min="1" max="1000" value="' + esc(formConc) + '" />' +
+                '</div>'
+              : '') +
+            '<div class="compute-field">' +
+              '<label for="computeMinInstInput">Min Instances</label>' +
+              '<input id="computeMinInstInput" type="number" min="0" max="1000" value="' + esc(formMinInst) + '" />' +
+            '</div>' +
+            '<div class="compute-field">' +
+              '<label for="computeMaxInstInput">Max Instances (0 = auto)</label>' +
+              '<input id="computeMaxInstInput" type="number" min="0" max="3000" value="' + esc(formMaxInst) + '" />' +
+            '</div>' +
+            '<div class="compute-field">' +
+              '<label for="computeIngressSelect">Ingress Settings</label>' +
+              '<select id="computeIngressSelect">' +
+                ingressOptions.map(ing => '<option value="' + esc(ing) + '"' + (ing === formIngress ? ' selected' : '') + '>' + esc(ing) + '</option>').join('') +
+              '</select>' +
+            '</div>' +
+            '<div class="compute-field">' +
+              '<label for="computeRuntimeSelect">Runtime (rebuild on change)</label>' +
+              '<select id="computeRuntimeSelect">' +
+                runtimeOptions.map(rt => '<option value="' + esc(rt) + '"' + (rt === formRuntime ? ' selected' : '') + '>' + esc(rt) + '</option>').join('') +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div id="computeRuntimeWarn" class="runtime-warn-box" style="display:' + (runtimeChanged ? 'block' : 'none') + ';">' +
+            '⚠️ Changing runtime triggers a full Cloud Build (1–3 min). Also update <code>engines.node</code> in <code>functions/package.json</code> so future deploys match.' +
+          '</div>' +
+          '<div id="computeCostPreview" class="cost-preview-box">' +
+            buildCostPreviewHtml(fn, formMem, formCpu, formMinInst) +
+          '</div>' +
+          '<div class="compute-actions">' +
+            '<button class="btn-xs secondary" data-action="editComputeCancel" data-fn="' + esc(fn.shortName) + '" ' + (computeSaving ? 'disabled' : '') + '>Cancel</button>' +
+            '<button class="btn-xs" data-action="editComputeSave" data-fn="' + esc(fn.shortName) + '" ' + (computeSaving ? 'disabled' : '') + '>' + (computeSaving ? '⏳ Rolling out...' : 'Save & Roll Out') + '</button>' +
+          '</div>';
+      } else {
+        const scalingTxt = 'min ' + currentMinInst + ' .. ' + (fn.maxInstanceCount ? fn.maxInstanceCount : 'auto');
+        const curUnits = computeFunctionCostUnits(fn);
+        const fleetSummary = computeFleetCostSummary(allFunctions);
+        const costRowHtml = '<code>' + formatUsd(curUnits.grossTotal) + '/mo</code> gross (Tier-' + curUnits.tier + ')' +
+          (curUnits.idleCost >= 0.01 ? ' <span style="color:#e5c07b;">• idle ' + formatUsd(curUnits.idleCost) + '</span>' : '') +
+          ' <span style="opacity:0.72;">• Project net: ' + (fleetSummary.netTotal < 0.01 && !fleetSummary.freeTierExceeded ? '$0.00 (free tier)' : '~' + formatUsd(fleetSummary.netTotal) + '/mo') + '</span>';
+        const costTitle = 'Invocations: ' + formatUsd(curUnits.invCost) + ' • Active compute: ' + formatUsd(curUnits.activeCost) + ' • Idle warm: ' + formatUsd(curUnits.idleCost) + ' • Free tier used across fleet: ' + fleetSummary.rawFreeTierPct + '%';
+        computeBodyHtml =
+          '<div class="prop-list">' +
+            renderPropRow('Memory', esc(currentMem), currentMem, currentMem) +
+            (!isGen1 ? renderPropRow('CPU', esc(currentCpu ? currentCpu + ' vCPU' : 'Auto'), currentCpu || '', currentCpu ? currentCpu + ' vCPU' : 'Auto') : '') +
+            renderPropRow('Timeout', esc(currentTimeout + 's'), String(currentTimeout), currentTimeout + ' seconds') +
+            (!isGen1 ? renderPropRow('Concurrency', esc(String(currentConc) + ' req/instance'), String(currentConc), String(currentConc)) : '') +
+            renderPropRow('Scaling (Instances)', esc(scalingTxt), scalingTxt, scalingTxt) +
+            renderPropRow('Ingress', esc(currentIngress), currentIngress, currentIngress) +
+            renderPropRow('Runtime', '<code>' + esc(currentRuntime) + '</code>', currentRuntime, currentRuntime) +
+            renderPropRow('Est. Cost', costRowHtml, '', costTitle) +
+          '</div>';
+      }
+
+      const computeSectionHtml =
+        '<div class="prop-section" id="computeConfigSection">' +
+          '<div class="prop-section-head">' +
+            '<span>Compute, Scaling &amp; Runtime</span>' +
+            '<div style="display:flex; align-items:center; gap:6px;">' +
+              '<span class="badge" style="text-transform:none;">' + esc(currentMem) + (currentCpu ? ' • ' + esc(currentCpu) + ' vCPU' : '') + ' • ' + esc(currentTimeout) + 's</span>' +
+              (canEditCompute && !editingCompute ? '<button class="btn-xs secondary" data-action="editComputeStart" data-fn="' + esc(fn.shortName) + '">✎ Edit</button>' : '') +
+            '</div>' +
+          '</div>' +
+          computeBannerHtml +
+          usageStripHtml +
+          recsHtml +
+          computeBodyHtml +
         '</div>';
 
       const rightSections = [];
@@ -1292,6 +1857,7 @@ export function getFunctionsTableClientScript(): string {
             leftConfigHtml +
             rightHtml +
           '</div>' +
+          computeSectionHtml +
           '<div class="env-secrets-grid ' + (secretsList.length > 0 ? '' : 'single-col') + '">' +
             envSectionHtml +
             secSectionHtml +
@@ -1386,6 +1952,9 @@ export function getFunctionsTableClientScript(): string {
           const sf = document.getElementById('stateFilter');
           const targetState = localOnlyFunctions.length > 0 ? 'Local Only' : 'Synced';
           sf.value = sf.value === targetState ? 'all' : targetState;
+        } else if (ka === 'cost') {
+          sortCol = 'cost';
+          sortDir = 'desc';
         }
         document.querySelectorAll('#triggerPills .filter-pill').forEach(p => {
           p.classList.toggle('active', p.dataset.kind === selectedKind);
@@ -1485,6 +2054,65 @@ export function getFunctionsTableClientScript(): string {
           envNoticeMsg = '';
           renderDetails(fnName);
           vscode.postMessage({ command: 'updateEnvVars', fnName, updates: { [key]: null } });
+        } else if (action === 'editComputeStart') {
+          editingCompute = true;
+          pendingComputeDraft = null;
+          computeNoticeMsg = '';
+          computeErrorMsg = '';
+          renderDetails(fnName);
+        } else if (action === 'editComputeCancel') {
+          editingCompute = false;
+          pendingComputeDraft = null;
+          computeErrorMsg = '';
+          renderDetails(fnName);
+        } else if (action === 'applyComputeRec') {
+          try {
+            const patch = JSON.parse(target.dataset.patch || '{}');
+            pendingComputeDraft = { fnName, ...patch };
+            editingCompute = true;
+            computeNoticeMsg = '';
+            computeErrorMsg = '';
+            renderDetails(fnName);
+          } catch {}
+        } else if (action === 'editComputeSave') {
+          const memEl = document.getElementById('computeMemSelect');
+          const cpuEl = document.getElementById('computeCpuSelect');
+          const timeoutEl = document.getElementById('computeTimeoutInput');
+          const concEl = document.getElementById('computeConcInput');
+          const minEl = document.getElementById('computeMinInstInput');
+          const maxEl = document.getElementById('computeMaxInstInput');
+          const ingressEl = document.getElementById('computeIngressSelect');
+          const rtEl = document.getElementById('computeRuntimeSelect');
+
+          const fnObj = getCombinedFunctions().find(f => f.shortName === fnName);
+          const updates = {};
+          if (memEl) updates.availableMemory = memEl.value;
+          if (cpuEl) updates.availableCpu = cpuEl.value;
+          if (timeoutEl) updates.timeoutSeconds = Number(timeoutEl.value);
+          if (concEl) updates.maxInstanceRequestConcurrency = Number(concEl.value);
+          if (minEl) updates.minInstanceCount = Number(minEl.value);
+          if (maxEl) updates.maxInstanceCount = Number(maxEl.value);
+          if (ingressEl) updates.ingressSettings = ingressEl.value;
+          if (rtEl && fnObj && rtEl.value && rtEl.value !== (fnObj.runtime || '')) {
+            updates.runtime = rtEl.value;
+          }
+
+          if (isNaN(updates.timeoutSeconds) || updates.timeoutSeconds < 1) {
+            computeErrorMsg = 'Timeout must be a positive integer.';
+            renderDetails(fnName);
+            return;
+          }
+          if (updates.maxInstanceCount > 0 && updates.minInstanceCount > updates.maxInstanceCount) {
+            computeErrorMsg = 'Min instances cannot exceed Max instances.';
+            renderDetails(fnName);
+            return;
+          }
+
+          computeSaving = true;
+          computeErrorMsg = '';
+          computeNoticeMsg = '';
+          renderDetails(fnName);
+          vscode.postMessage({ command: 'updateComputeConfig', fnName, updates });
         } else if (action === 'runSchedule') {
           vscode.postMessage({
             command: 'runScheduledJob',
@@ -1510,6 +2138,19 @@ export function getFunctionsTableClientScript(): string {
           const key = tr.dataset.envKey || '';
           tr.style.display = (!q || key.includes(q)) ? '' : 'none';
         });
+      } else if (e.target && (e.target.id === 'computeMinInstInput' || e.target.id === 'computeMaxInstInput')) {
+        if (selectedFnName) updateComputeLivePreview(selectedFnName);
+      }
+    });
+
+    document.getElementById('detailsContent').addEventListener('change', (e) => {
+      if (e.target && (
+        e.target.id === 'computeMemSelect' ||
+        e.target.id === 'computeCpuSelect' ||
+        e.target.id === 'computeMinInstInput' ||
+        e.target.id === 'computeRuntimeSelect'
+      )) {
+        if (selectedFnName) updateComputeLivePreview(selectedFnName);
       }
     });
 
@@ -1520,7 +2161,7 @@ export function getFunctionsTableClientScript(): string {
           sortDir = sortDir === 'asc' ? 'desc' : 'asc';
         } else {
           sortCol = col;
-          sortDir = col === 'health' ? 'desc' : 'asc';
+          sortDir = (col === 'health' || col === 'cost') ? 'desc' : 'asc';
         }
         renderTable();
       });
@@ -2093,6 +2734,8 @@ export function getFunctionsTableClientScript(): string {
       if (msg.type === 'init') {
         allFunctions = msg.functions || [];
         localOnlyFunctions = msg.localOnlyFunctions || [];
+        resourceUsageMap = {};
+        resourceUsageLoading.clear();
         hasWorkspaceDir = !!msg.hasWorkspaceDir;
         isEmulator = !!msg.isEmulator;
         metricsState = (isEmulator || allFunctions.length === 0) ? 'ok' : 'loading';
@@ -2355,6 +2998,7 @@ export function getFunctionsTableClientScript(): string {
             if (msg.updateTime) f.updateTime = msg.updateTime;
           }
         });
+        updateKpis();
         renderTable();
         if (viewMode === 'focus' && selectedFnName === msg.fnName) {
           renderFocusView(msg.fnName);
@@ -2366,6 +3010,52 @@ export function getFunctionsTableClientScript(): string {
 
       if (msg.type === 'envVarsError') {
         envSaving = false;
+        if (activeTab === 'details' && selectedFnName === msg.fnName) {
+          renderDetails(msg.fnName);
+        }
+      }
+
+      if (msg.type === 'resourceUsageLoaded') {
+        resourceUsageLoading.delete(msg.fnName);
+        resourceUsageMap[msg.fnName] = msg.usage || null;
+        if (activeTab === 'details' && selectedFnName === msg.fnName) {
+          renderDetails(msg.fnName);
+        }
+      }
+
+      if (msg.type === 'computeConfigUpdated') {
+        computeSaving = false;
+        editingCompute = false;
+        pendingComputeDraft = null;
+        computeErrorMsg = '';
+        computeNoticeMsg = '✓ Saved & rolled out! Update setGlobalOptions / package.json in code to keep these settings on deploy.';
+        const u = msg.updated || {};
+        allFunctions.forEach(f => {
+          if (f.shortName === msg.fnName) {
+            if (u.runtime !== undefined) f.runtime = u.runtime;
+            if (u.availableMemory !== undefined) f.availableMemory = u.availableMemory;
+            if (u.availableCpu !== undefined) f.availableCpu = u.availableCpu;
+            if (u.timeoutSeconds !== undefined) f.timeoutSeconds = u.timeoutSeconds;
+            if (u.minInstanceCount !== undefined) f.minInstanceCount = u.minInstanceCount;
+            if (u.maxInstanceCount !== undefined) f.maxInstanceCount = u.maxInstanceCount;
+            if (u.maxInstanceRequestConcurrency !== undefined) f.maxInstanceRequestConcurrency = u.maxInstanceRequestConcurrency;
+            if (u.ingressSettings !== undefined) f.ingressSettings = u.ingressSettings;
+            if (u.updateTime) f.updateTime = u.updateTime;
+          }
+        });
+        updateKpis();
+        renderTable();
+        if (viewMode === 'focus' && selectedFnName === msg.fnName) {
+          renderFocusView(msg.fnName);
+        }
+        if (activeTab === 'details' && selectedFnName === msg.fnName) {
+          renderDetails(msg.fnName);
+        }
+      }
+
+      if (msg.type === 'computeConfigError') {
+        computeSaving = false;
+        computeErrorMsg = msg.error || 'Failed to update compute & scaling.';
         if (activeTab === 'details' && selectedFnName === msg.fnName) {
           renderDetails(msg.fnName);
         }

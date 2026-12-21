@@ -1,5 +1,5 @@
 import { fetchWithGcpFallback } from "./gcpAuth";
-import { FunctionMetrics24h, FunctionMetricsResult } from "./types";
+import { FunctionMetrics24h, FunctionMetricsResult, FunctionResourceUsage24h } from "./types";
 
 function buildMonitoringError(
   projectId: string,
@@ -312,4 +312,117 @@ export async function fetchFunctionMetrics24h(
       errorMessage: err?.message || String(err),
     };
   }
+}
+
+async function queryCloudRunMetricMax(
+  connectionId: string,
+  projectId: string,
+  metricType: string,
+  serviceName: string,
+  region: string | undefined,
+  startIso: string,
+  endIso: string,
+  aligner: string,
+  reducer: string
+): Promise<number | undefined> {
+  try {
+    const url = new URL(
+      `https://monitoring.googleapis.com/v3/projects/${encodeURIComponent(projectId)}/timeSeries`
+    );
+    const safeSvc = serviceName.replace(/"/g, "");
+    let filter = `metric.type="${metricType}" AND resource.type="cloud_run_revision" AND resource.labels.service_name="${safeSvc}"`;
+    if (region) {
+      filter += ` AND resource.labels.location="${region.replace(/"/g, "")}"`;
+    }
+    url.searchParams.set("filter", filter);
+    url.searchParams.set("interval.startTime", startIso);
+    url.searchParams.set("interval.endTime", endIso);
+    url.searchParams.set("aggregation.alignmentPeriod", "3600s");
+    url.searchParams.set("aggregation.perSeriesAligner", aligner);
+    url.searchParams.set("aggregation.crossSeriesReducer", reducer);
+
+    const { res } = await fetchWithGcpFallback(connectionId, projectId, url.toString(), {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return undefined;
+
+    const data: any = await res.json();
+    const series: any[] = Array.isArray(data.timeSeries) ? data.timeSeries : [];
+    let best: number | undefined;
+    for (const ts of series) {
+      const points: any[] = Array.isArray(ts.points) ? ts.points : [];
+      for (const p of points) {
+        const val = parsePointValue(p);
+        if (best === undefined || val > best) {
+          best = val;
+        }
+      }
+    }
+    return best;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Fetch 24h container resource usage (memory p95%, CPU p95%, peak active instances)
+ * for a Gen 2 Cloud Function's underlying Cloud Run service.
+ */
+export async function fetchFunctionResourceUsage24h(
+  connectionId: string,
+  projectId: string,
+  serviceName: string,
+  region?: string
+): Promise<FunctionResourceUsage24h | undefined> {
+  const endMs = Date.now();
+  const startIso = new Date(endMs - 24 * 60 * 60 * 1000).toISOString();
+  const endIso = new Date(endMs).toISOString();
+
+  const [memRatio, cpuRatio, peakInst] = await Promise.all([
+    queryCloudRunMetricMax(
+      connectionId,
+      projectId,
+      "run.googleapis.com/container/memory/utilizations",
+      serviceName,
+      region,
+      startIso,
+      endIso,
+      "ALIGN_PERCENTILE_95",
+      "REDUCE_MAX"
+    ),
+    queryCloudRunMetricMax(
+      connectionId,
+      projectId,
+      "run.googleapis.com/container/cpu/utilizations",
+      serviceName,
+      region,
+      startIso,
+      endIso,
+      "ALIGN_PERCENTILE_95",
+      "REDUCE_MAX"
+    ),
+    queryCloudRunMetricMax(
+      connectionId,
+      projectId,
+      "run.googleapis.com/container/instance_count",
+      serviceName,
+      region,
+      startIso,
+      endIso,
+      "ALIGN_MAX",
+      "REDUCE_SUM"
+    ),
+  ]);
+
+  if (memRatio === undefined && cpuRatio === undefined && peakInst === undefined) {
+    return undefined;
+  }
+
+  return {
+    memoryP95Percent: memRatio !== undefined ? Math.round(memRatio * 1000) / 10 : undefined,
+    cpuP95Percent: cpuRatio !== undefined ? Math.round(cpuRatio * 1000) / 10 : undefined,
+    peakInstances: peakInst !== undefined ? Math.round(peakInst) : undefined,
+    fetchedAt: Date.now(),
+  };
 }

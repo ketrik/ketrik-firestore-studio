@@ -53,6 +53,13 @@ export interface FunctionMetrics24h {
   p95LatencyMs?: number;
 }
 
+export interface FunctionResourceUsage24h {
+  memoryP95Percent?: number; // 0..100
+  cpuP95Percent?: number; // 0..100
+  peakInstances?: number;
+  fetchedAt: number;
+}
+
 export interface FunctionMetricsResult {
   metrics: Map<string, FunctionMetrics24h>;
   status: "ok" | "permission_denied" | "api_disabled" | "error";
@@ -173,4 +180,20 @@ export interface InvokeFunctionResult {
   responseHeaders: Record<string, string>;
   bodyText: string;
   url: string;
+}
+
+export type CloudFunctionIngressSettings =
+  | "ALLOW_ALL"
+  | "ALLOW_INTERNAL_ONLY"
+  | "ALLOW_INTERNAL_AND_GCLB";
+
+export interface CloudFunctionComputeUpdate {
+  runtime?: string;
+  availableMemory?: string;
+  availableCpu?: string; // empty string clears/auto on Gen 2
+  timeoutSeconds?: number;
+  minInstanceCount?: number;
+  maxInstanceCount?: number; // 0 means auto/unconfigured
+  maxInstanceRequestConcurrency?: number;
+  ingressSettings?: CloudFunctionIngressSettings;
 }

@@ -994,5 +994,109 @@ export function getFunctionsTableStyles(): string {
       padding: 24px;
       opacity: 0.72;
     }
+    .compute-edit-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px 12px;
+      padding: 12px;
+    }
+    .compute-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.84em;
+    }
+    .compute-field label {
+      font-size: 0.86em;
+      opacity: 0.75;
+      font-weight: 600;
+    }
+    .compute-field input,
+    .compute-field select {
+      width: 100%;
+      padding: 4px 7px;
+      font-family: var(--mono-font);
+      font-size: 0.95em;
+      background: var(--vscode-input-background);
+      color: var(--vscode-input-foreground);
+      border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
+      border-radius: 4px;
+      box-sizing: border-box;
+    }
+    .compute-field input:focus,
+    .compute-field select:focus {
+      outline: none;
+      border-color: var(--vscode-focusBorder, #3794ff);
+    }
+    .compute-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 8px 12px;
+      border-top: 1px solid rgba(128, 128, 128, 0.14);
+      background: rgba(128, 128, 128, 0.04);
+    }
+    .usage-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      font-size: 0.82em;
+      border-bottom: 1px solid rgba(128, 128, 128, 0.14);
+      background: rgba(128, 128, 128, 0.04);
+    }
+    .usage-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-family: var(--mono-font);
+      font-size: 0.9em;
+      background: rgba(128, 128, 128, 0.14);
+    }
+    .usage-pill.warn { background: rgba(210, 153, 34, 0.18); color: #e5c07b; }
+    .usage-pill.danger { background: rgba(248, 81, 73, 0.18); color: #f85149; }
+    .usage-pill.ok { background: rgba(46, 160, 67, 0.15); color: #3fb950; }
+    .rec-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 7px 12px;
+      border-bottom: 1px solid rgba(128, 128, 128, 0.14);
+      background: rgba(210, 153, 34, 0.06);
+    }
+    .rec-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.82em;
+      flex-wrap: wrap;
+    }
+    .cost-preview-box {
+      margin: 0 12px 10px 12px;
+      padding: 7px 10px;
+      border-radius: 4px;
+      font-size: 0.82em;
+      background: rgba(55, 148, 255, 0.08);
+      border: 1px solid rgba(55, 148, 255, 0.25);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .runtime-warn-box {
+      margin: 0 12px 10px 12px;
+      padding: 7px 10px;
+      border-radius: 4px;
+      font-size: 0.82em;
+      background: rgba(210, 153, 34, 0.14);
+      border: 1px solid rgba(210, 153, 34, 0.45);
+      color: #e5c07b;
+    }
   `;
 }

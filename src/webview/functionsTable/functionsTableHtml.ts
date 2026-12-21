@@ -101,11 +101,6 @@ export function getFunctionsTableHtml(meta: FunctionsTableHtmlMeta): string {
       <div class="kpi-label">Latency &amp; Timeout</div>
       <div class="kpi-value"><span id="focusKpiLatency">—</span> <span class="kpi-sub" id="focusKpiTimeout"></span></div>
     </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Compute &amp; Runtime</div>
-      <div class="kpi-value" style="font-size:1.05em;"><span id="focusKpiCompute">—</span></div>
-      <div class="kpi-sub" id="focusKpiRuntime" style="font-size:0.78em; margin-top:2px;"></div>
-    </div>
   </div>
 
   <div class="kpi-grid fleet-only">
@@ -124,6 +119,10 @@ export function getFunctionsTableHtml(meta: FunctionsTableHtmlMeta): string {
     <div class="kpi-card kpi-clickable" data-kpi-action="errors" title="Filter functions with 24h errors (or view metrics status)">
       <div class="kpi-label">24h Invocations</div>
       <div class="kpi-value"><span id="kpiInvocations">…</span> <span class="kpi-sub" id="kpiErrors">loading</span></div>
+    </div>
+    <div class="kpi-card kpi-clickable" id="kpiCostCard" data-kpi-action="cost" title="Estimated monthly fleet cost after GCP Free Tier — click to sort by highest cost">
+      <div class="kpi-label">Est. Monthly Cost</div>
+      <div class="kpi-value"><span id="kpiCostVal">—</span> <span class="kpi-sub" id="kpiCostSub"></span></div>
     </div>
     <div class="kpi-card kpi-clickable" id="kpiDriftCard" data-kpi-action="drift" title="Workspace source sync status">
       <div class="kpi-label" id="kpiDriftLabel">Workspace Sync</div>
@@ -169,11 +168,12 @@ export function getFunctionsTableHtml(meta: FunctionsTableHtmlMeta): string {
           <th class="sortable" data-sort="compute">Compute &amp; Scaling <span class="sort-ind"></span></th>
           <th>Secrets &amp; Env</th>
           <th class="sortable" data-sort="health">24h Health <span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="cost">Est. Cost <span class="sort-ind"></span></th>
           <th class="sticky-actions">Actions</th>
         </tr>
       </thead>
       <tbody id="fnTableBody">
-        <tr><td colspan="7" class="empty-msg">⏳ Discovering Cloud Functions (v2)...</td></tr>
+        <tr><td colspan="8" class="empty-msg">⏳ Discovering Cloud Functions (v2)...</td></tr>
       </tbody>
     </table>
   </div>
