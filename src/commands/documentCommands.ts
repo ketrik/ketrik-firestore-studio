@@ -262,8 +262,7 @@ export async function deleteDocumentCommand(
     const confirm = await vscode.window.showWarningMessage(
       `${envPrefix}${fieldTabNotice}Are you sure you want to delete local document "${targetItem.documentId}"?`,
       { modal: true },
-      "Delete",
-      "Cancel"
+      "Delete"
     );
     if (confirm !== "Delete") return;
 
@@ -312,24 +311,21 @@ export async function deleteDocumentCommand(
       confirm = await vscode.window.showWarningMessage(
         `${envPrefix}${fieldTabNotice}Phantom document "${targetItem.label}" has ${subcollections.length} subcollection(s) (${subcollections.map((s) => s.id).join(", ")}). Delete all nested subcollections?`,
         { modal: true },
-        "Deep Delete (Subcollections)",
-        "Cancel"
+        "Deep Delete (Subcollections)"
       );
     } else {
       confirm = await vscode.window.showWarningMessage(
         `${envPrefix}${fieldTabNotice}Document "${targetItem.label}" has ${subcollections.length} subcollection(s) (${subcollections.map((s) => s.id).join(", ")}). How would you like to delete it?`,
         { modal: true },
         "Deep Delete (Doc + Subcollections)",
-        "Delete Document Only",
-        "Cancel"
+        "Delete Document Only"
       );
     }
   } else {
     confirm = await vscode.window.showWarningMessage(
       `${envPrefix}${fieldTabNotice}Are you sure you want to delete the document "${targetItem.label}"?`,
       { modal: true },
-      "Delete",
-      "Cancel"
+      "Delete"
     );
   }
 
@@ -515,8 +511,7 @@ export async function deleteMultipleDocumentsCommand(
     const confirm = await vscode.window.showWarningMessage(
       `${envPrefix}Are you sure you want to permanently delete ${uniqueItems.length} selected local document(s)? This action cannot be undone.`,
       { modal: true },
-      "Delete Permanently",
-      "Cancel"
+      "Delete Permanently"
     );
     if (confirm !== "Delete Permanently") {
       return;
@@ -526,10 +521,9 @@ export async function deleteMultipleDocumentsCommand(
       `${envPrefix}Are you sure you want to permanently delete ${uniqueItems.length} selected document(s)? This action cannot be undone.`,
       { modal: true },
       "Delete Documents Only",
-      "Deep Delete (Docs + Subcollections)",
-      "Cancel"
+      "Deep Delete (Docs + Subcollections)"
     );
-    if (!confirm || confirm === "Cancel") {
+    if (!confirm) {
       return;
     }
     isDeep = confirm === "Deep Delete (Docs + Subcollections)";
@@ -1550,8 +1544,7 @@ export async function renameDocumentCommand(
       const overwriteChoice = await vscode.window.showWarningMessage(
         `Local document '${targetPath}' already exists. Overwrite it?`,
         { modal: true },
-        "Overwrite",
-        "Cancel"
+        "Overwrite"
       );
       if (overwriteChoice !== "Overwrite") return;
     }
@@ -1595,8 +1588,7 @@ export async function renameDocumentCommand(
       const overwriteChoice = await vscode.window.showWarningMessage(
         `Document '${targetRef.path}' already exists. Overwrite it?`,
         { modal: true },
-        "Overwrite Target Document",
-        "Cancel"
+        "Overwrite Target Document"
       );
       if (overwriteChoice !== "Overwrite Target Document") return;
     }
@@ -1619,17 +1611,15 @@ export async function renameDocumentCommand(
       `Document '${item.documentId}' has ${subcollections.length} subcollection(s) (${subcollections.map((s) => s.id).join(", ")}). How should it be moved to '${newDocId}'?`,
       { modal: true },
       "Move Doc + Subcollections",
-      "Move Doc Fields Only",
-      "Cancel"
+      "Move Doc Fields Only"
     );
-    if (!subChoice || subChoice === "Cancel") return;
+    if (!subChoice) return;
     moveSubcollections = subChoice === "Move Doc + Subcollections";
   } else {
     const confirm = await vscode.window.showWarningMessage(
       `Rename document '${item.documentId}' to '${newDocId}'?`,
       { modal: true },
-      "Rename Document",
-      "Cancel"
+      "Rename Document"
     );
     if (confirm !== "Rename Document") return;
   }

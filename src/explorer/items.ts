@@ -41,3 +41,8 @@ export {
   AppHostingBranchItem,
   AppHostingBackendItem,
 } from "./items/appHostingItems";
+export {
+  IdentityPostureBranchItem,
+  IdentitySummaryNodeItem,
+  IdentityServiceAccountTreeItem,
+} from "./items/identityItems";

@@ -252,8 +252,7 @@ export async function transformCollectionFieldCommand(
   const confirmChoice = await vscode.window.showWarningMessage(
     `Bulk Transform Field '${targetField}' in '${collectionPath}'?\n\n${previewText}`,
     { modal: true },
-    "Execute Transformation Across Collection",
-    "Cancel"
+    "Execute Transformation Across Collection"
   );
 
   if (confirmChoice !== "Execute Transformation Across Collection") {

@@ -453,8 +453,7 @@ export async function revokeUserSessionsCommand(item?: AuthUserItem) {
   const confirm = await vscode.window.showWarningMessage(
     `Are you sure you want to revoke all active sessions for '${userIdentifier}'? They will be logged out of all devices.`,
     { modal: true },
-    "Revoke Sessions",
-    "Cancel"
+    "Revoke Sessions"
   );
 
   if (confirm !== "Revoke Sessions") {
@@ -564,8 +563,8 @@ export async function executeDeleteAuthUserFlow(params: {
     : "Delete Profile Doc Only";
 
   const options = hasProfileOrSub
-    ? [deleteBothOption, "Delete Auth User Only", deleteProfileOnlyOption, "Cancel"]
-    : ["Delete Auth User Only", "Cancel"];
+    ? [deleteBothOption, "Delete Auth User Only", deleteProfileOnlyOption]
+    : ["Delete Auth User Only"];
 
   const envPrefix = getEnvironmentWarningPrefix(connectionId);
   const choice = await vscode.window.showWarningMessage(
@@ -814,11 +813,10 @@ export async function executeBulkDeleteAuthUsersFlow(params: {
     `${envPrefix}Are you sure you want to permanently delete ${uniqueUids.length} selected Firebase Auth user(s)?\n\nSelecting profile deletion will also recursively delete any matching '/${collectionName}/<uid>' profile documents and all nested subcollections.${namedDbWarning}`,
     { modal: true },
     "Delete Auth Users & Profiles (+ Subcollections)",
-    "Delete Auth Users Only",
-    "Cancel"
+    "Delete Auth Users Only"
   );
 
-  if (!choice || choice === "Cancel") {
+  if (!choice) {
     return { deletedUids: [] };
   }
 

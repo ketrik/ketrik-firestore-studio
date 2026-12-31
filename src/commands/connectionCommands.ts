@@ -119,8 +119,7 @@ export async function addConnectionCommand(): Promise<void> {
       const proceed = await vscode.window.showWarningMessage(
         `Connection test failed: ${testResult.message}. Do you still want to save it?`,
         { modal: true },
-        "Save Anyway",
-        "Cancel"
+        "Save Anyway"
       );
       if (proceed !== "Save Anyway") {
         return;
@@ -482,8 +481,7 @@ export async function deleteConnectionCommand(item?: ConnectionTreeItem): Promis
   const confirm = await vscode.window.showWarningMessage(
     `Are you sure you want to remove the Firestore connection "${targetName}"?`,
     { modal: true },
-    "Remove",
-    "Cancel"
+    "Remove"
   );
 
   if (confirm === "Remove") {
@@ -565,8 +563,7 @@ export async function toggleConnectionReadOnlyCommand(item?: ConnectionTreeItem)
     const confirm = await vscode.window.showWarningMessage(
       `Disable Read-Only shield for "${conn.name}"? This will allow live writes and mutations to the database.`,
       { modal: true },
-      "Enable Writes (Unlock)",
-      "Cancel"
+      "Enable Writes (Unlock)"
     );
     if (confirm === "Enable Writes (Unlock)") {
       conn.readOnly = false;

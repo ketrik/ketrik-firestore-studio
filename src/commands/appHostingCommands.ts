@@ -185,10 +185,12 @@ export function registerAppHostingCommands(
         const connMgr = ConnectionManager.getInstance();
         const projectId = connMgr.getEffectiveProjectId(connMgr.getConnection(connectionId));
         if (!projectId) return;
-        const backendId =
-          target instanceof AppHostingBackendItem ? target.backend.backendId : undefined;
-        const url = backendId
-          ? `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/apphosting/backends/${encodeURIComponent(backendId)}`
+        const backend =
+          target instanceof AppHostingBackendItem ? target.backend : undefined;
+        const url = backend?.backendId
+          ? backend.location
+            ? `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/apphosting/backends/${encodeURIComponent(backend.backendId)}/locations/${encodeURIComponent(backend.location)}/overview`
+            : `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/apphosting/backends/${encodeURIComponent(backend.backendId)}`
           : `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/apphosting`;
         await vscode.env.openExternal(vscode.Uri.parse(url));
       }

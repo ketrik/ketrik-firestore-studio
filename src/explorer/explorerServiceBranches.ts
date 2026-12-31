@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { AppHostingService } from "../appHosting/AppHostingService";
 import { AuthService } from "../auth/AuthService";
 import { CloudFunctionsService } from "../functions/CloudFunctionsService";
+import { IdentityPostureService } from "../identity/IdentityPostureService";
 import { IndexesService } from "../indexes/indexesService";
 import { SecretManagerService } from "../secrets/SecretManagerService";
 import { StorageService } from "../storage/storageService";
@@ -15,6 +16,9 @@ import {
   CloudFunctionsBranchItem,
   CompositeIndexItem,
   CompositeIndexesBranchItem,
+  IdentityPostureBranchItem,
+  IdentityServiceAccountTreeItem,
+  IdentitySummaryNodeItem,
   IndexCollectionGroupItem,
   InfoMessageItem,
   Item,
@@ -187,6 +191,125 @@ export async function loadAppHostingBranch(element: AppHostingBranchItem): Promi
   } catch (err: any) {
     return [
       new InfoMessageItem(`App Hosting error: ${(err?.message || err).slice(0, 80)}`, "warning", "infoMessage"),
+    ];
+  }
+}
+
+export async function loadIdentityPostureBranch(
+  element: IdentityPostureBranchItem
+): Promise<Item[]> {
+  try {
+    const report = await IdentityPostureService.getInstance().getPostureReport(element.connectionId);
+    const { summary, collectors, serviceAccounts } = report;
+
+    const allFailed =
+      collectors.services.status !== "ok" &&
+      collectors.serviceAccounts.status !== "ok" &&
+      collectors.iamPolicy.status !== "ok";
+
+    if (allFailed) {
+      const label =
+        collectors.serviceAccounts.status === "auth_required"
+          ? "Authentication required (Click to open Posture Dashboard)"
+          : "Permission needed (Click to open Posture Dashboard & gcloud fix)";
+      const icon = collectors.serviceAccounts.status === "auth_required" ? "key" : "lock";
+      return [
+        new InfoMessageItem(label, icon, "identityPosturePermission", {
+          command: "ketrik-firestore-studio.openIdentityPostureDashboard",
+          title: "Open Identity & Keyless Posture Dashboard",
+          arguments: [{ connectionId: element.connectionId, focusTab: "overview" }],
+        }),
+      ];
+    }
+
+    const scoreColor =
+      summary.postureScore >= 80
+        ? "charts.green"
+        : summary.postureScore >= 50
+          ? "charts.yellow"
+          : "charts.red";
+
+    const items: Item[] = [
+      new IdentitySummaryNodeItem(
+        element.connectionId,
+        "score",
+        `Keyless Posture Score: ${summary.postureScore}%`,
+        `${summary.enabledServicesCount} APIs`,
+        "shield",
+        scoreColor,
+        "overview"
+      ),
+      new IdentitySummaryNodeItem(
+        element.connectionId,
+        "keys",
+        `Static Keys: ${summary.totalUserManagedKeys} active`,
+        summary.overdueKeysCount > 0 ? `${summary.overdueKeysCount} overdue (>90d)` : `${summary.accountsWithStaticKeys} SA(s)`,
+        summary.totalUserManagedKeys > 0 ? "key" : "pass",
+        summary.overdueKeysCount > 0 ? "charts.red" : summary.totalUserManagedKeys > 0 ? "charts.yellow" : "charts.green",
+        "accounts",
+        "static_keys"
+      ),
+      new IdentitySummaryNodeItem(
+        element.connectionId,
+        "priv",
+        `Over-Privileged SAs: ${summary.overprivilegedAccountsCount}`,
+        collectors.iamPolicy.status === "ok" ? "IAM v3" : "Limited access",
+        summary.overprivilegedAccountsCount > 0 ? "warning" : "pass",
+        summary.overprivilegedAccountsCount > 0 ? "charts.orange" : "charts.green",
+        "accounts",
+        "overprivileged"
+      ),
+      new IdentitySummaryNodeItem(
+        element.connectionId,
+        "naming",
+        `Naming & Docs Issues: ${summary.namingIssueAccountsCount}`,
+        `${summary.customServiceAccounts} custom SA(s)`,
+        summary.namingIssueAccountsCount > 0 ? "edit" : "pass",
+        summary.namingIssueAccountsCount > 0 ? "charts.yellow" : "charts.green",
+        "accounts",
+        "naming"
+      ),
+    ];
+
+    const flagged = serviceAccounts.filter(
+      (sa) =>
+        sa.userManagedKeys.some((k) => !k.disabled) ||
+        sa.privilegeAudit.status === "overprivileged" ||
+        sa.namingAudit.status === "poor" ||
+        sa.namingAudit.status === "warning"
+    );
+    const displayList = (flagged.length > 0 ? flagged : serviceAccounts).slice(0, 15);
+    for (const sa of displayList) {
+      items.push(new IdentityServiceAccountTreeItem(element.connectionId, sa));
+    }
+
+    if (serviceAccounts.length > displayList.length || displayList.length === 0) {
+      items.push(
+        new IdentitySummaryNodeItem(
+          element.connectionId,
+          "openAll",
+          `Open Full Dashboard (${serviceAccounts.length} total SAs)...`,
+          "Blueprint & export",
+          "link-external",
+          "charts.blue",
+          "overview"
+        )
+      );
+    }
+
+    return items;
+  } catch (err: any) {
+    return [
+      new InfoMessageItem(
+        `Identity posture error: ${(err?.message || err).slice(0, 80)}`,
+        "warning",
+        "identityPostureError",
+        {
+          command: "ketrik-firestore-studio.openIdentityPostureDashboard",
+          title: "Open Identity & Keyless Posture Dashboard",
+          arguments: [{ connectionId: element.connectionId, focusTab: "overview" }],
+        }
+      ),
     ];
   }
 }

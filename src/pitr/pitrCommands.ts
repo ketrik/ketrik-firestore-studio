@@ -275,11 +275,10 @@ export async function restoreDocumentFromHistoryCommand(options?: {
     `Restore document '${docPath}' from historical snapshot (${formatDateTime(readTime)}) back to live Firestore?`,
     { modal: true },
     "Restore (Overwrite Live Document)",
-    "Restore (Merge with Live Document)",
-    "Cancel"
+    "Restore (Merge with Live Document)"
   );
 
-  if (!choice || choice === "Cancel") {
+  if (!choice) {
     return;
   }
 

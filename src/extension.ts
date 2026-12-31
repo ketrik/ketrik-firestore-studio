@@ -98,6 +98,8 @@ import { FunctionLogsService } from "./functions/FunctionLogsService";
 import { registerAppHostingCommands } from "./commands/appHostingCommands";
 import { AppHostingService } from "./appHosting/AppHostingService";
 import { AppHostingLogsService } from "./appHosting/AppHostingLogsService";
+import { registerIdentityCommands } from "./commands/identityCommands";
+import { IdentityPostureService } from "./identity/IdentityPostureService";
 import { exportCollectionCommand, importCollectionCommand } from "./commands/importExportCommands";
 
 import { convertDashboardFormatCommand } from "./commands/dashboardCommands";
@@ -1082,6 +1084,7 @@ export async function activate(context: vscode.ExtensionContext) {
   registerSecretCommands(context, explorerDataProvider);
   registerFunctionCommands(context, explorerDataProvider);
   registerAppHostingCommands(context, explorerDataProvider);
+  registerIdentityCommands(context, explorerDataProvider);
 
   // Automatically enforce JSON syntax highlighting for all opened Firestore JSON documents
   const ensureVirtualDocLanguage = (document: vscode.TextDocument) => {
@@ -1109,6 +1112,7 @@ export async function activate(context: vscode.ExtensionContext) {
 }
 
 export async function deactivate(): Promise<void> {
+  IdentityPostureService.getInstance().dispose();
   AppHostingLogsService.getInstance().dispose();
   AppHostingService.getInstance().dispose();
   FunctionLogsService.getInstance().dispose();

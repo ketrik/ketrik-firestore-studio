@@ -829,7 +829,7 @@ export function getAppHostingClientScript(): string {
       el("btnOpenConsoleFleet").addEventListener("click", () => vscode.postMessage({ command: "openConsole" }));
       el("btnFocusConsole").addEventListener("click", () => {
         const b = getActiveBackend();
-        vscode.postMessage({ command: "openConsole", backendId: b?.backendId });
+        vscode.postMessage({ command: "openConsole", backendId: b?.backendId, location: b?.location });
       });
       el("btnOpenOutputFleet").addEventListener("click", () => vscode.postMessage({ command: "showOutput" }));
       el("btnOpenOutputFocus").addEventListener("click", () => vscode.postMessage({ command: "showOutput" }));

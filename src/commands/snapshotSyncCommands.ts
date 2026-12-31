@@ -669,8 +669,7 @@ export async function pullSnapshotFromFirestoreCommand(
         `Local file '${path.basename(uri.fsPath)}' contains edits that have not been pushed. Pulling from Firestore will overwrite them.`,
         { modal: true },
         "Overwrite Local File",
-        "Compare Diff First",
-        "Cancel"
+        "Compare Diff First"
       );
 
       if (confirm === "Compare Diff First") {
@@ -901,8 +900,7 @@ export async function cleanScratchpadsCommand(): Promise<void> {
   const confirm = await vscode.window.showWarningMessage(
     "Are you sure you want to delete all local .firestore scratchpads and clear their bindings?",
     { modal: true },
-    "Delete Scratchpads",
-    "Cancel"
+    "Delete Scratchpads"
   );
 
   if (confirm === "Delete Scratchpads") {

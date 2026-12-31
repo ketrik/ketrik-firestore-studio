@@ -256,8 +256,7 @@ export function registerStorageCommands(
         const confirm = await vscode.window.showWarningMessage(
           `Are you sure you want to permanently delete '${fileName}' from bucket '${item.bucketName}'?`,
           { modal: true },
-          "Delete File",
-          "Cancel"
+          "Delete File"
         );
 
         if (confirm !== "Delete File") return;

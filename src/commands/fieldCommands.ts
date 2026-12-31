@@ -450,8 +450,7 @@ export async function renameFieldCommand(
     const proceed = await vscode.window.showWarningMessage(
       `Safe Mode: "${item.fieldName}" is a System Envelope or Protocol key. Renaming it may disrupt lifecycle or query operations. Proceed?`,
       { modal: true },
-      "Proceed with Rename",
-      "Cancel"
+      "Proceed with Rename"
     );
     if (proceed !== "Proceed with Rename") {
       return;
@@ -474,8 +473,7 @@ export async function renameFieldCommand(
         const overwrite = await vscode.window.showWarningMessage(
           `Field "${newPathStr}" already exists on document "${item.parentDocRef.id}". Overwrite it?`,
           { modal: true },
-          "Overwrite",
-          "Cancel"
+          "Overwrite"
         );
         if (overwrite !== "Overwrite") {
           return;
@@ -513,8 +511,7 @@ export async function renameFieldCommand(
       const overwrite = await vscode.window.showWarningMessage(
         `Field "${newPathStr}" already exists on document "${item.parentDocRef.id}". Overwrite it?`,
         { modal: true },
-        "Overwrite",
-        "Cancel"
+        "Overwrite"
       );
       if (overwrite !== "Overwrite") {
         return;
@@ -617,8 +614,7 @@ export async function deleteFieldCommand(
   const confirm = await vscode.window.showWarningMessage(
     promptText,
     { modal: true },
-    "Delete Field",
-    "Cancel"
+    "Delete Field"
   );
 
   if (confirm === "Delete Field") {
@@ -835,8 +831,7 @@ export async function deleteMultipleFieldsCommand(
       const confirm = await vscode.window.showWarningMessage(
         `${envPrefix}${safeWarning}Are you sure you want to delete ${selectedIndices.length} item(s) ([${selectedIndices.slice(0, 8).join(", ")}${selectedIndices.length > 8 ? ", ..." : ""}]) from Array "${targetPathStr}"?`,
         { modal: true },
-        btnLabel,
-        "Cancel"
+        btnLabel
       );
 
       if (confirm !== btnLabel) {
@@ -990,8 +985,7 @@ export async function deleteMultipleFieldsCommand(
       const confirm = await vscode.window.showWarningMessage(
         confirmPrompt,
         { modal: true },
-        `Delete ${selectedKeys.length} Propert${selectedKeys.length > 1 ? "ies" : "y"}`,
-        "Cancel"
+        `Delete ${selectedKeys.length} Propert${selectedKeys.length > 1 ? "ies" : "y"}`
       );
 
       if (confirm !== `Delete ${selectedKeys.length} Propert${selectedKeys.length > 1 ? "ies" : "y"}`) {
@@ -1143,8 +1137,7 @@ export async function deleteMultipleFieldsCommand(
     const confirm = await vscode.window.showWarningMessage(
       confirmPrompt,
       { modal: true },
-      `Delete ${selectedKeys.length} Field${selectedKeys.length > 1 ? "s" : ""}`,
-      "Cancel"
+      `Delete ${selectedKeys.length} Field${selectedKeys.length > 1 ? "s" : ""}`
     );
 
     if (confirm !== `Delete ${selectedKeys.length} Field${selectedKeys.length > 1 ? "s" : ""}`) {
@@ -1850,8 +1843,7 @@ export async function deleteArrayItemCommand(
   const confirm = await vscode.window.showWarningMessage(
     `${envPrefix}${safeWarning}Are you sure you want to delete item [${idx}]${valueDetail} from '${parentName}'?`,
     { modal: true },
-    "Delete Item",
-    "Cancel"
+    "Delete Item"
   );
   if (confirm !== "Delete Item") return;
 

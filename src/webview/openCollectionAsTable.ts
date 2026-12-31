@@ -1825,8 +1825,7 @@ export async function openCollectionAsTable(
         const confirm = await vscode.window.showWarningMessage(
           `${envPrefix}Are you sure you want to permanently delete ${targetPaths.length} document(s)? This action cannot be undone.`,
           { modal: true },
-          "Delete Permanently",
-          "Cancel"
+          "Delete Permanently"
         );
         if (confirm !== "Delete Permanently") return;
       } else {
@@ -1834,10 +1833,9 @@ export async function openCollectionAsTable(
           `${envPrefix}Are you sure you want to permanently delete ${targetPaths.length} document(s)? This action cannot be undone.`,
           { modal: true },
           "Delete Documents Only",
-          "Deep Delete (Docs + Subcollections)",
-          "Cancel"
+          "Deep Delete (Docs + Subcollections)"
         );
-        if (!confirm || confirm === "Cancel") return;
+        if (!confirm) return;
         isDeepDelete = confirm === "Deep Delete (Docs + Subcollections)";
       }
 

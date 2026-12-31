@@ -2,6 +2,19 @@
 
 All notable changes to the "Ketrik Firestore Studio" extension will be documented in this file.
 
+## [1.26.0] - 2026-12-31
+
+### Added
+- **GCP Identity & Keyless Posture Explorer & Dashboard (`openIdentityPostureDashboard`)**:
+  * Added a dedicated **Identity & IAM Posture** branch under cloud connections in the Explorer tree (`IdentityPostureService`, `identityAnalyzer`) with read-only auditing (no private keys minted locally).
+  * **4-Tab Posture Workbench**: Inspect **Overview**, **Service Accounts**, **Enabled GCP Services**, and **Minimal-Privilege Blueprint** with Keyless Posture Score, static user-managed key age auditing (`fresh`, `aging`, `overdue`, `expired`, `disabled`), over-privileged IAM role detection, naming/documentation checks, prioritized recommendations, Markdown report export, and 1-click GCP Console shortcuts (`openIamConsole`, `openServiceAccountKeysConsole`).
+
+### Fixed
+- **Duplicate "Cancel" Buttons on Modal Confirmation Dialogs**:
+  * Removed redundant explicit `"Cancel"` button labels from 40 `{ modal: true }` `showWarningMessage` dialogs across 13 files (document, field, collection, connection, auth, snapshot sync, tombstone, PITR, storage, transform, and webview table actions) so VS Code's built-in modal Cancel button is not duplicated.
+- **Firebase App Hosting Console Deep Links**:
+  * Updated App Hosting backend Console URLs in `appHostingCommands.ts` and `openAppHostingDashboard.ts` to include `/locations/<location>/overview` when a backend location is present.
+
 ## [1.25.1] - 2026-12-21
 
 ### Added

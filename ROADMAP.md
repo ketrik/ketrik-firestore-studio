@@ -32,9 +32,10 @@ timeline
         2026-12-16 : v1.24.1 Cloud Functions Dashboard UX, Focus Mode, Env Editor & Quota Fixes
         2026-12-17 : v1.25.0 Firebase App Hosting Explorer, Rollouts, Logs & Env/Secrets
         2026-12-21 : v1.25.1 Cloud Functions Compute/Runtime Editor, Usage Advisor & Fleet Cost Estimator
+        2026-12-31 : v1.26.0 GCP Identity & Keyless Posture Dashboard, App Hosting URLs & Modal UX Fixes
     section Planned
-        Q1 2027 : v1.26.0 PII Masking, Auth Multi-Tenancy & Schema Contract Linter
-        Q2 2027 : v1.27.0 Universal Cross-Collection Search & AI Queries
+        Q1 2027 : v1.27.0 PII Masking, Auth Multi-Tenancy & Schema Contract Linter
+        Q2 2027 : v1.28.0 Universal Cross-Collection Search & AI Queries
         Q3 2027 : v2.0.0 Security Rules Simulator, Storage Rules & Cross-Env Sync
         Q4 2027 : v2.1.0 Cloud Scheduler & Pub/Sub Event Studio
 ```
@@ -82,8 +83,9 @@ timeline
 | **v1.24.1** | Shipped | 2026-12-16 | Cloud Functions Dual-Mode Dashboard (Fleet Overview & Single-Function Focus Mode), Postman-style Test Runner, Property-Sheet Overview, Live Env Var CRUD with CI/Deployment `.env` Sync Reminder, Cloud Scheduler Enrichment, and Cloud Logging `429` Quota Protection |
 | **v1.25.0** | Shipped | 2026-12-17 | Firebase App Hosting Explorer & Dashboard (Backends, Builds, Rollouts, Domains, Live Logs, 24h Metrics, Env & Secrets) |
 | **v1.25.1** | Shipped | 2026-12-21 | Cloud Functions Live Compute, Scaling & Runtime Editor (incl. Node.js 26/24), 24h Container Usage & Right-Sizing Advisor, and Project-Wide Fleet Cost Estimator (Tier-1/2 & Shared Free Tier) |
-| **v1.26.0** | Planned | Q1 2027 | PII Data Masking & Anonymization Engine, Identity Platform Multi-Tenancy (Auth tenant switching), Schema Contract Linter & Validator (TypeScript/Zod audit) |
-| **v1.27.0** | Planned | Q2 2027 | Universal Cross-Collection Search (`Ctrl+Alt+F`), Natural Language AI Query Builder (`vscode.lm`) |
+| **v1.26.0** | Shipped | 2026-12-31 | GCP Identity & Keyless Posture Explorer & 4-Tab Dashboard (Service Account Key Age, Over-Privilege & Naming Audits, Minimal-Privilege Blueprint, Markdown Export), App Hosting Console Location URLs, and Modal Duplicate Cancel Fix |
+| **v1.27.0** | Planned | Q1 2027 | PII Data Masking & Anonymization Engine, Identity Platform Multi-Tenancy (Auth tenant switching), Schema Contract Linter & Validator (TypeScript/Zod audit) |
+| **v1.28.0** | Planned | Q2 2027 | Universal Cross-Collection Search (`Ctrl+Alt+F`), Natural Language AI Query Builder (`vscode.lm`) |
 | **v2.0.0** | Future | Q3 2027 | Interactive Security Rules simulator & test runner, Cloud Storage security rules (`storage.rules`), cross-environment data & schema diff viewer |
 | **v2.1.0** | Future | Q4 2027 | Cloud Scheduler cron inspector & manual runner, Pub/Sub topic publisher & event studio |
 

@@ -36,9 +36,13 @@ import {
   CloudFunctionItem,
   AppHostingBranchItem,
   AppHostingBackendItem,
+  IdentityPostureBranchItem,
+  IdentitySummaryNodeItem,
+  IdentityServiceAccountTreeItem,
 } from "./items";
 import { AppHostingService } from "../appHosting/AppHostingService";
 import { CloudFunctionsService } from "../functions/CloudFunctionsService";
+import { IdentityPostureService } from "../identity/IdentityPostureService";
 import { AuthService } from "../auth/AuthService";
 import { IndexesService } from "../indexes/indexesService";
 import { parseHostPort, probePort } from "../emulator/portUtils";
@@ -52,6 +56,7 @@ import {
   loadAuthUsersBranch,
   loadCloudFunctionsBranch,
   loadCompositeIndexesBranch,
+  loadIdentityPostureBranch,
   loadSecretManagerBranch,
   loadSecretVersionsBranch,
   loadStorageBucketsBranch,
@@ -647,6 +652,16 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
         (element instanceof AppHostingBranchItem ? live : undefined)
       );
     }
+    if (
+      element instanceof IdentityPostureBranchItem ||
+      element instanceof IdentitySummaryNodeItem ||
+      element instanceof IdentityServiceAccountTreeItem
+    ) {
+      return (
+        this._liveNodes.get(`identityPosture:${element.connectionId}`) ||
+        (element instanceof IdentityPostureBranchItem ? live : undefined)
+      );
+    }
     if (element instanceof StorageBucketsBranchItem) {
       return this._liveNodes.get(`storage:${element.connectionId}`) || live;
     }
@@ -848,6 +863,15 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
       element instanceof AppHostingBackendItem
     ) {
       this.refreshAppHosting(element.connectionId, element instanceof AppHostingBranchItem ? (live as AppHostingBranchItem) : undefined);
+    } else if (
+      element instanceof IdentityPostureBranchItem ||
+      element instanceof IdentitySummaryNodeItem ||
+      element instanceof IdentityServiceAccountTreeItem
+    ) {
+      this.refreshIdentityPosture(
+        element.connectionId,
+        element instanceof IdentityPostureBranchItem ? (live as IdentityPostureBranchItem) : undefined
+      );
     } else if (element instanceof StorageBucketsBranchItem) {
       this._deleteCacheKey(`storage:${element.connectionId}`);
       const targetBranch = this._liveNodes.get(`storage:${element.connectionId}`) || live;
@@ -1124,6 +1148,26 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
     }
   }
 
+  /**
+   * Granularly invalidate and refresh the GCP Identity & Keyless Posture branch for a connection.
+   */
+  public refreshIdentityPosture(
+    connectionId: string,
+    branchElement?: IdentityPostureBranchItem
+  ): void {
+    IdentityPostureService.getInstance().invalidate(connectionId);
+    this._deleteCacheKey(`identityPosture:${connectionId}`);
+    const targetBranch =
+      branchElement ??
+      this._liveNodes.get(`identityPosture:${connectionId}`) ??
+      this._treeCache.get(`conn:${connectionId}`)?.items.find(
+        (it) => it instanceof IdentityPostureBranchItem && it.connectionId === connectionId
+      );
+    if (targetBranch) {
+      this._onDidChangeTreeData.fire(targetBranch);
+    }
+  }
+
   public isDocumentExpanded(connectionId: string, docPath: string): boolean {
     return this._expandedDocIds.has(`doc:${connectionId}:${docPath}`);
   }
@@ -1218,6 +1262,7 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
       element instanceof CompositeIndexesBranchItem ||
       element instanceof CloudFunctionsBranchItem ||
       element instanceof AppHostingBranchItem ||
+      element instanceof IdentityPostureBranchItem ||
       element instanceof CostQuotaBranchItem ||
       element instanceof StorageBucketsBranchItem ||
       element instanceof SecretManagerBranchItem
@@ -1226,6 +1271,11 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
       return conn ? new ConnectionTreeItem(conn) : undefined;
     } else if (element instanceof AppHostingBackendItem) {
       return new AppHostingBranchItem(element.connectionId);
+    } else if (
+      element instanceof IdentitySummaryNodeItem ||
+      element instanceof IdentityServiceAccountTreeItem
+    ) {
+      return new IdentityPostureBranchItem(element.connectionId);
     } else if (element instanceof CloudFunctionGroupItem) {
       return new CloudFunctionsBranchItem(element.connectionId);
     } else if (element instanceof CloudFunctionItem) {
@@ -1302,6 +1352,8 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
         ? `functions:${element.connectionId}`
         : element instanceof AppHostingBranchItem
         ? `appHosting:${element.connectionId}`
+        : element instanceof IdentityPostureBranchItem
+        ? `identityPosture:${element.connectionId}`
         : element instanceof StorageBucketsBranchItem
         ? `storage:${element.connectionId}`
         : element instanceof StorageBucketTreeItem
@@ -1437,6 +1489,10 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
         const indexesBranch = new CompositeIndexesBranchItem(element.config.id);
         const functionsBranch = new CloudFunctionsBranchItem(element.config.id);
         const appHostingBranch = element.config.isEmulator ? undefined : new AppHostingBranchItem(element.config.id);
+        const identityPostureBranch =
+          element.config.isEmulator || element.config.isLocalJson
+            ? undefined
+            : new IdentityPostureBranchItem(element.config.id);
         const storageBranch = new StorageBucketsBranchItem(element.config.id);
         const secretManagerBranch = new SecretManagerBranchItem(element.config.id);
         const costQuotaBranch = new CostQuotaBranchItem(element.config.id);
@@ -1447,6 +1503,7 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
           ...(appHostingBranch ? [appHostingBranch] : []),
           storageBranch,
           secretManagerBranch,
+          ...(identityPostureBranch ? [identityPostureBranch] : []),
           costQuotaBranch,
           ...collItems,
         ];
@@ -1492,6 +1549,8 @@ export default class ExplorerDataProvider implements vscode.TreeDataProvider<Ite
       );
     } else if (element instanceof AppHostingBranchItem) {
       return storeAndReturn(await loadAppHostingBranch(element));
+    } else if (element instanceof IdentityPostureBranchItem) {
+      return storeAndReturn(await loadIdentityPostureBranch(element));
     } else if (element instanceof CloudFunctionGroupItem) {
       return storeAndReturn(
         element.functions.map((fn) => new CloudFunctionItem(element.connectionId, fn))

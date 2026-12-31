@@ -437,9 +437,12 @@ export async function openAppHostingDashboard(
     if (message.command === "openConsole") {
       const livePid = connMgr.getEffectiveProjectId(connMgr.getConnection(connectionId));
       const bId = message.backendId ? String(message.backendId) : undefined;
+      const loc = message.location ? String(message.location) : undefined;
       const url = livePid
         ? bId
-          ? `https://console.firebase.google.com/project/${encodeURIComponent(livePid)}/apphosting/backends/${encodeURIComponent(bId)}`
+          ? loc
+            ? `https://console.firebase.google.com/project/${encodeURIComponent(livePid)}/apphosting/backends/${encodeURIComponent(bId)}/locations/${encodeURIComponent(loc)}/overview`
+            : `https://console.firebase.google.com/project/${encodeURIComponent(livePid)}/apphosting/backends/${encodeURIComponent(bId)}`
           : `https://console.firebase.google.com/project/${encodeURIComponent(livePid)}/apphosting`
         : "https://console.firebase.google.com/";
       await vscode.env.openExternal(vscode.Uri.parse(url));

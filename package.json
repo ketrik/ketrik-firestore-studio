@@ -10,7 +10,7 @@
     "nosql",
     "vscode"
   ],
-  "version": "1.25.1",
+  "version": "1.26.0",
   "publisher": "ketrik",
   "icon": "media/logo.png",
   "repository": {
@@ -224,6 +224,12 @@
           "type": "boolean",
           "default": true,
           "description": "Require typing the target name or confirmation token before executing high-impact deletions (collections, documents, batch deletes, multi-field deletes, and Auth users) on connections tagged as Production.",
+          "scope": "window"
+        },
+        "ketrik-firestore-studio.serviceAccountNamingPattern": {
+          "type": "string",
+          "default": "",
+          "description": "Optional custom regular expression to validate custom GCP Service Account IDs during Identity & Keyless Posture audits (e.g. ^[a-z][a-z0-9-]+-(dev|staging|prod)-sa$). Leave empty to use built-in heuristics.",
           "scope": "window"
         },
         "ketrik-firestore-studio.authProfileCollection": {
@@ -1356,6 +1362,30 @@
         "category": "Firestore Studio",
         "title": "Open App Hosting in Firebase Console",
         "icon": "$(link-external)"
+      },
+      {
+        "command": "ketrik-firestore-studio.openIdentityPostureDashboard",
+        "category": "Firestore Studio",
+        "title": "Open GCP Identity & Keyless Posture Dashboard...",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "ketrik-firestore-studio.refreshIdentityPosture",
+        "category": "Firestore Studio",
+        "title": "Refresh GCP Identity & Keyless Posture",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ketrik-firestore-studio.openIamConsole",
+        "category": "Firestore Studio",
+        "title": "Open Service Accounts in GCP Console",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "ketrik-firestore-studio.openServiceAccountKeysConsole",
+        "category": "Firestore Studio",
+        "title": "Open Service Account Keys in GCP Console",
+        "icon": "$(key)"
       }
     ],
     "submenus": [
@@ -1951,6 +1981,51 @@
         {
           "command": "ketrik-firestore-studio.openAppHostingConsole",
           "when": "view == ketrik-firestore-studio-view && viewItem =~ /^appHostingBackend:/",
+          "group": "4_external@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.openIdentityPostureDashboard",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^identityPostureBranch:/",
+          "group": "inline@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.refreshIdentityPosture",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^identityPostureBranch:/",
+          "group": "inline@2"
+        },
+        {
+          "command": "ketrik-firestore-studio.openIdentityPostureDashboard",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^identityPostureBranch:/",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.openIamConsole",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^identityPostureBranch:/",
+          "group": "4_external@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.refreshIdentityPosture",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^identityPostureBranch:/",
+          "group": "7_refresh@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.openIdentityPostureDashboard",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^identityServiceAccount:/",
+          "group": "inline@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.openServiceAccountKeysConsole",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^identityServiceAccount:/",
+          "group": "inline@2"
+        },
+        {
+          "command": "ketrik-firestore-studio.openIdentityPostureDashboard",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^identityServiceAccount:/",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "ketrik-firestore-studio.openServiceAccountKeysConsole",
+          "when": "view == ketrik-firestore-studio-view && viewItem =~ /^identityServiceAccount:/",
           "group": "4_external@1"
         },
         {

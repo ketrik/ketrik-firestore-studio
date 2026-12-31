@@ -122,8 +122,7 @@ export async function purgeFieldTombstonesCommand(
     } total entries.`,
     { modal: true },
     "Purge Tombstones",
-    "Preview Tombstones (JSON)",
-    "Cancel"
+    "Preview Tombstones (JSON)"
   );
 
   if (promptChoice === "Preview Tombstones (JSON)") {
@@ -316,8 +315,7 @@ export async function purgeCollectionTombstonesCommand(
           `Found ${tombstones.length} tombstone document(s) in '${item.collectionId}' (scanned ${snapshot.size} docs). Purge them from Firestore?`,
           { modal: true },
           "Purge Documents",
-          "Preview Tombstones (JSON)",
-          "Cancel"
+          "Preview Tombstones (JSON)"
         );
 
         if (confirm === "Preview Tombstones (JSON)") {

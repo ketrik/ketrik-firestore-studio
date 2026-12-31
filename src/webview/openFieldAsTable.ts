@@ -493,8 +493,7 @@ export async function openFieldAsTable(item: DocumentFieldItem) {
       const confirm = await vscode.window.showWarningMessage(
         `${envPrefix}${safeWarning}Are you sure you want to delete entry '${rowId}' from '${targetFieldPath}'?`,
         { modal: true },
-        "Delete Entry",
-        "Cancel"
+        "Delete Entry"
       );
       if (confirm !== "Delete Entry") {
         return;

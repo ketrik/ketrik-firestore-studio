@@ -426,8 +426,7 @@ export async function openDocumentAsTable(
       const confirm = await vscode.window.showWarningMessage(
         `${envPrefix}${safeWarning}Are you sure you want to delete field '${field}' from '${docPath}'?`,
         { modal: true },
-        "Delete Field",
-        "Cancel"
+        "Delete Field"
       );
       if (confirm !== "Delete Field") return;
 
@@ -613,8 +612,7 @@ export async function openDocumentAsTable(
           const confirm = await vscode.window.showWarningMessage(
             `${envPrefix}Are you sure you want to delete entire document '${docPath}'?`,
             { modal: true },
-            "Delete Document",
-            "Cancel"
+            "Delete Document"
           );
           if (confirm !== "Delete Document") return;
 
@@ -646,17 +644,15 @@ export async function openDocumentAsTable(
                   `${envPrefix}Document '${docPath}' has ${subcollections.length} subcollection(s) (${subcollections.map((s) => s.id).join(", ")}). How would you like to delete it?`,
                   { modal: true },
                   "Deep Delete (Doc + Subcollections)",
-                  "Delete Document Only",
-                  "Cancel"
+                  "Delete Document Only"
                 )
               : await vscode.window.showWarningMessage(
                   `${envPrefix}Are you sure you want to delete entire document '${docPath}'?`,
                   { modal: true },
-                  "Delete Document",
-                  "Cancel"
+                  "Delete Document"
                 );
 
-          if (!confirm || confirm === "Cancel") return;
+          if (!confirm) return;
 
           const isDeep = confirm === "Deep Delete (Doc + Subcollections)";
           const confirmedProd = await confirmProductionAction({

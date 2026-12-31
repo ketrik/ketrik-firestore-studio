@@ -308,8 +308,7 @@ export async function deleteCollectionCommand(
   const confirm = await vscode.window.showWarningMessage(
     `${envPrefix}Are you sure you want to permanently delete collection "${item.collectionId}" and all its documents from "${connName}"?\n\nPath: ${collPath}${countLine}${storageNote}\n\n⚠️ This action is irreversible!`,
     { modal: true },
-    "Delete Collection",
-    "Cancel"
+    "Delete Collection"
   );
 
   if (confirm !== "Delete Collection") {
@@ -505,8 +504,7 @@ export async function deleteMultipleCollectionsCommand(
   const confirm = await vscode.window.showWarningMessage(
     `${envPrefix}Are you sure you want to permanently delete ${selectedIds.length} collection(s) (${collListStr}) from "${conn.name}"?${totalLine}${storageNote}\n\n⚠️ ALL DOCUMENTS AND SUBCOLLECTIONS WILL BE DESTROYED! This action cannot be undone.`,
     { modal: true },
-    `Delete ${selectedIds.length} Collection(s)`,
-    "Cancel"
+    `Delete ${selectedIds.length} Collection(s)`
   );
 
   if (confirm !== `Delete ${selectedIds.length} Collection(s)`) {
